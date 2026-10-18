@@ -26,6 +26,6 @@
     "outDir": "dist",
     "sourceMap": true
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "client/src/**/*.ts", "client/example/**/*.ts"],
+  "exclude": ["node_modules", "dist", "client/dist"]
 }

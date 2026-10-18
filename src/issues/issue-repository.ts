@@ -2,12 +2,14 @@ import { inject, injectable } from 'inversify';
 import { TYPES } from '../di/types.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
 import type { StatsValue } from '../storage/couch.models.ts';
-import { SentryDesign } from '../storage/sentry-design.ts';
+import { LightyDesign } from '../storage/lighty-design.ts';
 import type {
+  DeliveryOutcome,
   EnsuredIssue,
   Fingerprint,
   IssueDoc,
   IssueNotification,
+  NotificationStatus,
   IssueStats,
   IssueSummary,
   ProjectTotals,
@@ -38,7 +40,7 @@ export class IssueRepository {
       fingerprint: fp.parts,
       firstEventId: event.eventId,
       createdAt: receivedAt,
-      notification: { status: 'pending', at: null, recipients: [], messageId: null, reason: null },
+      notification: { status: 'pending', at: null, deliveredTo: [], rejected: [], reason: null },
     };
     if ((await this.couch.create(doc)) === 'created') return { issue: doc, created: true };
     const existing = await this.get(fp.issueId);
@@ -51,20 +53,41 @@ export class IssueRepository {
     return doc && doc.type === 'issue' ? doc : null;
   }
 
-  /** Record the e-mail outcome, only while the notification is still pending. Returns false if it was not pending. */
-  public async completeNotification(issueId: string, notification: IssueNotification): Promise<boolean> {
+  /** Record one recipient's outcome while the notification is pending. Returns the stored notification. */
+  public async recordDelivery(issueId: string, email: string, outcome: DeliveryOutcome, reason: string | null): Promise<IssueNotification | null> {
+    const doc = await this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
+      const n = IssueRepository.notificationOf(current);
+      if (n.status !== 'pending' || n.deliveredTo.includes(email) || n.rejected.includes(email)) return null;
+      const next: IssueNotification =
+        outcome === 'delivered'
+          ? { ...n, deliveredTo: [...n.deliveredTo, email] }
+          : { ...n, rejected: [...n.rejected, email], reason: [n.reason, `${email}: ${reason ?? 'rejected'}`].filter(Boolean).join('; ') };
+      return { ...current, notification: next };
+    });
+    return doc ? IssueRepository.notificationOf(doc) : null;
+  }
+
+  /** Close the notification (only while pending). Returns false if it was not pending any more. */
+  public async finishNotification(issueId: string, status: Exclude<NotificationStatus, 'pending'>, reason: string | null): Promise<boolean> {
     let changed = false;
     await this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
-      if (current.notification.status !== 'pending') return null;
+      const n = IssueRepository.notificationOf(current);
+      if (n.status !== 'pending') return null;
       changed = true;
-      return { ...current, notification };
+      return { ...current, notification: { ...n, status, at: new Date().toISOString(), reason: reason ?? n.reason } };
     });
     return changed;
   }
 
+  /** Tolerates documents written before deliveredTo/rejected existed. */
+  public static notificationOf(issue: IssueDoc): IssueNotification {
+    const n = issue.notification;
+    return { status: n.status, at: n.at ?? null, deliveredTo: n.deliveredTo ?? [], rejected: n.rejected ?? [], reason: n.reason ?? null };
+  }
+
   /** All issues of a project with their statistics, most recently seen first. */
   public async listForProject(projectSlug: string): Promise<IssueSummary[]> {
-    const res = await this.couch.view<[string, string], StatsValue>(SentryDesign.NAME, SentryDesign.ISSUE_STATS, {
+    const res = await this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {
       startkey: [projectSlug],
       endkey: [projectSlug, {}],
       group_level: 2,
@@ -79,7 +102,7 @@ export class IssueRepository {
   }
 
   public async stats(projectSlug: string, issueId: string): Promise<IssueStats | null> {
-    const res = await this.couch.view<[string, string], StatsValue>(SentryDesign.NAME, SentryDesign.ISSUE_STATS, {
+    const res = await this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {
       key: [projectSlug, issueId],
       group: true,
     });
@@ -90,8 +113,8 @@ export class IssueRepository {
   /** Issues, events and last event time per project slug. */
   public async totalsByProject(): Promise<Map<string, ProjectTotals>> {
     const [issues, events] = await Promise.all([
-      this.couch.view<string, number>(SentryDesign.NAME, SentryDesign.ISSUE_COUNTS, { group: true }),
-      this.couch.view<[string], StatsValue>(SentryDesign.NAME, SentryDesign.ISSUE_STATS, { group_level: 1 }),
+      this.couch.view<string, number>(LightyDesign.NAME, LightyDesign.ISSUE_COUNTS, { group: true }),
+      this.couch.view<[string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, { group_level: 1 }),
     ]);
     const totals = new Map<string, ProjectTotals>();
     const entry = (slug: string): ProjectTotals => {
@@ -106,6 +129,58 @@ export class IssueRepository {
       t.lastSeen = new Date(row.value.max).toISOString();
     }
     return totals;
+  }
+
+  /** Events per UTC day for the last `days` days (oldest first) of every issue of a project. */
+  public async dailyByIssue(projectSlug: string, days: number): Promise<Map<string, number[]>> {
+    const first = IssueRepository.today() - days + 1;
+    const res = await this.couch.view<[string, string, number], number>(LightyDesign.NAME, LightyDesign.ISSUE_DAYS, {
+      startkey: [projectSlug],
+      endkey: [projectSlug, {}],
+      group_level: 3,
+    });
+    const out = new Map<string, number[]>();
+    for (const row of res.rows) {
+      const [, issueId, day] = row.key;
+      if (day < first) continue;
+      let series = out.get(issueId);
+      if (!series) out.set(issueId, (series = new Array<number>(days).fill(0)));
+      series[day - first] = row.value;
+    }
+    return out;
+  }
+
+  /** Events per UTC day for the last `days` days (oldest first) of one issue. */
+  public async dailyForIssue(projectSlug: string, issueId: string, days: number): Promise<number[]> {
+    const first = IssueRepository.today() - days + 1;
+    const res = await this.couch.view<[string, string, number], number>(LightyDesign.NAME, LightyDesign.ISSUE_DAYS, {
+      startkey: [projectSlug, issueId, first],
+      endkey: [projectSlug, issueId, {}],
+      group_level: 3,
+    });
+    const series = new Array<number>(days).fill(0);
+    for (const row of res.rows) if (row.key[2] >= first) series[row.key[2] - first] = row.value;
+    return series;
+  }
+
+  /** Events per UTC day for the last `days` days (oldest first) per project slug. */
+  public async dailyByProject(days: number): Promise<Map<string, number[]>> {
+    const first = IssueRepository.today() - days + 1;
+    const res = await this.couch.view<[string, number], number>(LightyDesign.NAME, LightyDesign.PROJECT_DAYS, { group_level: 2 });
+    const out = new Map<string, number[]>();
+    for (const row of res.rows) {
+      const [slug, day] = row.key;
+      if (day < first) continue;
+      let series = out.get(slug);
+      if (!series) out.set(slug, (series = new Array<number>(days).fill(0)));
+      series[day - first] = row.value;
+    }
+    return out;
+  }
+
+  /** Days since 1970-01-01 (UTC), the bucket used by the *_days views. */
+  public static today(): number {
+    return Math.floor(Date.now() / 86_400_000);
   }
 
   private static toStats(v: StatsValue): IssueStats {

@@ -4,11 +4,13 @@
  *  2. reports 4 events: A twice (different line numbers and ids in the message -> same issue),
  *     A again with the same eventId (-> "duplicate"), B once (other code path -> new issue)
  *  3. waits until the worker processed them: A = 2 events, B = 1, e-mails no longer pending
- *  4. checks Mailpit received exactly 2 e-mails for this run (one per new issue, none for the repeat)
+ *  4. with MAIL_TRANSPORT=log: checks app.log has exactly 2 e-mails for this run (one per new issue, none for
+ *     the repeat); with http/smtp the delivery recorded on the issues is checked
  * Run: node --env-file-if-exists=.env --import tsx scripts/e2e.ts   (scripts/selftest.sh does it)
  */
 import got, { type Got } from 'got';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 const env = z
@@ -19,7 +21,8 @@ const env = z
     E2E_PROJECT: z.string().default('selftest'),
     E2E_NOTIFY_EMAIL: z.email().default('dev@example.com'),
     E2E_TIMEOUT_SEC: z.coerce.number().int().positive().default(60),
-    E2E_MAILPIT_URL: z.string().default(''),
+    MAIL_TRANSPORT: z.string().default('log'),
+    E2E_APP_LOG: z.string().default('app.log'),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v !== '')));
 
@@ -44,7 +47,7 @@ interface Issue {
   issueId: string;
   title: string;
   count: number;
-  notification: { status: string; recipients: string[] };
+  notification: { status: string; deliveredTo: string[] };
 }
 
 async function ensureProject(): Promise<Project> {
@@ -81,13 +84,12 @@ async function issues(project: Project): Promise<Issue[]> {
   return res.body;
 }
 
-async function mailCount(runId: string): Promise<number> {
-  const res = await got.get(`${env.E2E_MAILPIT_URL.replace(/\/+$/, '')}/api/v1/search`, {
-    searchParams: { query: runId },
-    responseType: 'json',
-    retry: { limit: 0 },
-  });
-  return (res.body as { messages_count?: number }).messages_count ?? 0;
+/** E-mails written by MAIL_TRANSPORT=log for this run (the subject contains the run id). */
+function loggedMails(runId: string): number {
+  if (!existsSync(env.E2E_APP_LOG)) return -1;
+  return readFileSync(env.E2E_APP_LOG, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('"mail (log transport)"') && line.includes(runId)).length;
 }
 
 async function main(): Promise<void> {
@@ -135,22 +137,18 @@ async function main(): Promise<void> {
   if (b?.count === 1) ok(`issue B: 1 event (${b.issueId})`);
   else bad(`issue B: expected 1 event, got ${b?.count ?? 'no issue'}`);
   for (const [name, issue] of [['A', a], ['B', b]] as const) {
-    if (issue?.notification.status === 'sent') ok(`issue ${name}: e-mail sent to ${issue.notification.recipients.join(', ')}`);
+    if (issue?.notification.status === 'sent') ok(`issue ${name}: e-mail sent to ${issue.notification.deliveredTo.join(', ')}`);
     else bad(`issue ${name}: e-mail status ${issue?.notification.status ?? 'unknown'} (see /dashboard/queue and app.log)`);
   }
 
-  if (env.E2E_MAILPIT_URL) {
-    let n = 0;
-    for (let i = 0; i < 15 && n < 2; i++) {
-      n = await mailCount(runId);
-      if (n < 2) await sleep(1000);
-    }
-    await sleep(3000); // a wrongly sent third mail (for the repeat) would arrive by now
-    n = await mailCount(runId);
-    if (n === 2) ok(`Mailpit: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
-    else bad(`Mailpit: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_MAILPIT_URL})`);
+  if (env.MAIL_TRANSPORT === 'log') {
+    await sleep(3000); // a wrongly sent third mail (for the repeat) would be logged by now
+    const n = loggedMails(runId);
+    if (n === 2) ok(`app log: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
+    else if (n < 0) say(`${env.E2E_APP_LOG} not found - e-mail count not checked`);
+    else bad(`app log: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_APP_LOG})`);
   } else {
-    say('E2E_MAILPIT_URL empty - e-mail count not checked');
+    say(`MAIL_TRANSPORT=${env.MAIL_TRANSPORT}: check the inbox of ${env.E2E_NOTIFY_EMAIL} - 2 e-mails mentioning ${runId}`);
   }
 
   say(`dashboard: ${baseUrl}/dashboard/projects/${project.slug}`);

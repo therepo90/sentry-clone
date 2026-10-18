@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LOG_LEVELS } from '../logging/logger.models.ts';
+import { MAIL_HTTP_BODY_FORMATS, MAIL_TRANSPORTS } from '../notify/notify.models.ts';
 import type { AppConfig } from './config.models.ts';
 
 /*
@@ -39,7 +40,8 @@ export const envSchema = z
 
     PORT: positiveInt(3000),
     PUBLIC_URL: z.url().optional(),
-    API_BODY_LIMIT: z.string().regex(/^\d+(b|kb|mb)$/i, 'e.g. 256kb').default('256kb'),
+    API_BODY_LIMIT: z.string().regex(/^\d+(b|kb|mb)$/i, 'e.g. 1mb').default('1mb'),
+    INGEST_MAX_BATCH: positiveInt(100),
     API_SECRET: z.string().min(16, 'set API_SECRET to a random string of at least 16 characters (e.g. openssl rand -hex 32)'),
     API_LOG_REQUESTS: flag(true),
     API_LOG_SKIP: csv('/health,/metrics'),
@@ -61,11 +63,11 @@ export const envSchema = z
     COUCHDB_PUBLIC_URL: z.url().optional(),
     COUCHDB_USER: z.string().min(1).default('admin'),
     COUCHDB_PASSWORD: z.string().min(1).default('admin'),
-    COUCHDB_DB: z.string().regex(/^[a-z][a-z0-9_$()+/-]*$/, 'invalid CouchDB database name').default('sentry'),
+    COUCHDB_DB: z.string().regex(/^[a-z][a-z0-9_$()+/-]*$/, 'invalid CouchDB database name').default('lighty'),
     COUCHDB_TIMEOUT_MS: positiveInt(10_000),
     COUCHDB_RETRY_LIMIT: int(2),
 
-    DATABASE_URL: z.string().min(1).default('postgres://sentry:sentry@localhost:5433/sentry'),
+    DATABASE_URL: z.string().min(1).default('postgres://lighty:lighty@localhost:5433/lighty'),
     PGBOSS_SCHEMA: sqlIdentifier.default('pgboss'),
     QUEUE_POLL_INTERVAL_SEC: positiveInt(1),
     JOB_ARCHIVE_DAYS: positiveInt(7),
@@ -82,16 +84,22 @@ export const envSchema = z
     NOTIFY_RETRY_LIMIT: int(10),
     NOTIFY_RETRY_DELAY_SEC: positiveInt(30),
     NOTIFY_RETRY_BACKOFF: flag(true),
-    NOTIFY_EXPIRE_SEC: positiveInt(120),
+    NOTIFY_EXPIRE_SEC: positiveInt(180),
+
+    MAIL_TRANSPORT: z.enum(MAIL_TRANSPORTS).default('log'),
+    MAIL_SUBJECT_PREFIX: z.string().default(''),
+    MAIL_HTTP_URL: z.url().optional(),
+    MAIL_HTTP_PASSWORD: z.string().default(''),
+    MAIL_HTTP_TIMEOUT_MS: positiveInt(15_000),
+    MAIL_HTTP_BODY: z.enum(MAIL_HTTP_BODY_FORMATS).default('html'),
 
     SMTP_HOST: z.string().min(1).default('localhost'),
-    SMTP_PORT: positiveInt(1025),
+    SMTP_PORT: positiveInt(587),
     SMTP_SECURE: flag(false),
     SMTP_USER: z.string().default(''),
     SMTP_PASSWORD: z.string().default(''),
     SMTP_TIMEOUT_MS: positiveInt(15_000),
-    MAIL_FROM: z.string().min(3).default('sentry-clone <sentry@localhost>'),
-    MAIL_UI_URL: z.url().optional(),
+    MAIL_FROM: z.string().min(3).default('LightyErrors <errors@localhost>'),
   })
   .superRefine((env, ctx) => {
     if (env.INGEST_QUEUE === env.NOTIFY_QUEUE) {
@@ -104,13 +112,22 @@ export const envSchema = z
     if (env.INGEST_EXPIRE_SEC * 1000 < 4 * env.COUCHDB_TIMEOUT_MS) {
       ctx.addIssue({ code: 'custom', path: ['INGEST_EXPIRE_SEC'], message: 'must be >= 4 * COUCHDB_TIMEOUT_MS / 1000' });
     }
-    // A notify job: ~4 CouchDB calls + SMTP (connect, greeting, socket timeouts).
-    if (env.NOTIFY_EXPIRE_SEC * 1000 < 4 * env.COUCHDB_TIMEOUT_MS + 3 * env.SMTP_TIMEOUT_MS) {
+    // A notify attempt may use 80% of NOTIFY_EXPIRE_SEC: 3 reads + at least one recipient (send + 2 writes).
+    const maxSendMs =
+      env.MAIL_TRANSPORT === 'http' ? env.MAIL_HTTP_TIMEOUT_MS : env.MAIL_TRANSPORT === 'smtp' ? 3 * env.SMTP_TIMEOUT_MS : 0;
+    const needMs = 3 * env.COUCHDB_TIMEOUT_MS + maxSendMs + 2 * env.COUCHDB_TIMEOUT_MS;
+    if (env.NOTIFY_EXPIRE_SEC * 1000 * 0.8 < needMs) {
       ctx.addIssue({
         code: 'custom',
         path: ['NOTIFY_EXPIRE_SEC'],
-        message: 'must be >= (4 * COUCHDB_TIMEOUT_MS + 3 * SMTP_TIMEOUT_MS) / 1000',
+        message: `must be >= ${Math.ceil(needMs / 800)} for MAIL_TRANSPORT=${env.MAIL_TRANSPORT} (5 CouchDB timeouts + one send, 80% budget)`,
       });
+    }
+    if (env.MAIL_TRANSPORT === 'http' && !env.MAIL_HTTP_URL) {
+      ctx.addIssue({ code: 'custom', path: ['MAIL_HTTP_URL'], message: 'required for MAIL_TRANSPORT=http' });
+    }
+    if (env.MAIL_TRANSPORT === 'http' && !env.MAIL_HTTP_PASSWORD) {
+      ctx.addIssue({ code: 'custom', path: ['MAIL_HTTP_PASSWORD'], message: 'required for MAIL_TRANSPORT=http (sent as "pw")' });
     }
     if (env.SMTP_USER && !env.SMTP_PASSWORD) {
       ctx.addIssue({ code: 'custom', path: ['SMTP_PASSWORD'], message: 'required when SMTP_USER is set' });
@@ -131,6 +148,7 @@ export const envSchema = z
         bodyLimit: env.API_BODY_LIMIT,
         adminSecret: env.API_SECRET,
         requestLog: { enabled: env.API_LOG_REQUESTS, skipPaths: env.API_LOG_SKIP },
+        maxBatchEvents: env.INGEST_MAX_BATCH,
         projectCacheSec: env.PROJECT_CACHE_SEC,
       },
       dashboard: {
@@ -178,14 +196,23 @@ export const envSchema = z
         },
       },
       mail: {
-        host: env.SMTP_HOST,
-        port: env.SMTP_PORT,
-        secure: env.SMTP_SECURE,
-        user: env.SMTP_USER,
-        password: env.SMTP_PASSWORD,
-        timeoutMs: env.SMTP_TIMEOUT_MS,
-        from: env.MAIL_FROM,
-        uiUrl: env.MAIL_UI_URL ? noTrailingSlash(env.MAIL_UI_URL) : '',
+        transport: env.MAIL_TRANSPORT,
+        subjectPrefix: env.MAIL_SUBJECT_PREFIX,
+        http: {
+          url: env.MAIL_HTTP_URL ?? '',
+          password: env.MAIL_HTTP_PASSWORD,
+          timeoutMs: env.MAIL_HTTP_TIMEOUT_MS,
+          bodyFormat: env.MAIL_HTTP_BODY,
+        },
+        smtp: {
+          host: env.SMTP_HOST,
+          port: env.SMTP_PORT,
+          secure: env.SMTP_SECURE,
+          user: env.SMTP_USER,
+          password: env.SMTP_PASSWORD,
+          timeoutMs: env.SMTP_TIMEOUT_MS,
+          from: env.MAIL_FROM,
+        },
       },
     }),
   );

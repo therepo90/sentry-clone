@@ -8,3 +8,5 @@ dist/
 _to_delete/
 .app.pid
 caprover.env
+client/dist/
+client/node_modules/

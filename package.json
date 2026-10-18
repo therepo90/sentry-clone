@@ -1,8 +1,8 @@
 {
-  "name": "sentry-clone",
+  "name": "lighty-errors",
   "version": "0.1.0",
   "private": true,
-  "description": "Lightweight self-hosted error tracker: HTTP ingest -> pg-boss queue -> CouchDB, grouping into issues, e-mail on new issues, dashboard. Multi-project.",
+  "description": "LightyErrors: lightweight self-hosted error tracker - HTTP ingest -> pg-boss queue -> CouchDB, grouping into issues, one e-mail per new issue (HTTP mail service or SMTP), dashboard, Sentry-like client. Multi-project.",
   "type": "module",
   "main": "dist/src/index.js",
   "engines": {
@@ -21,8 +21,10 @@
     "app:stop": "bash scripts/app.sh stop",
     "app:dev": "bash scripts/app.sh dev",
     "report": "bash scripts/report.sh",
+    "example": "bash scripts/example.sh",
     "selftest": "bash selftest.sh",
-    "deploy": "npm run typecheck && caprover deploy -a sentry-clone -b main -n captain-01 -p $CAPROVER_PW"
+    "client:build": "tsc -p client/tsconfig.json",
+    "deploy": "npm run typecheck && caprover deploy -a lighty-errors -b main -n captain-01 -p $CAPROVER_PW"
   },
   "dependencies": {
     "express": "^5.1.0",

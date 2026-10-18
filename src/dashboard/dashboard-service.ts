@@ -3,14 +3,29 @@ import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import type { EventRepository } from '../issues/event-repository.ts';
 import { IssueRepository } from '../issues/issue-repository.ts';
+import type { EventDoc, EventLevel, IssueSummary } from '../issues/issues.models.ts';
+import { Dsn } from '../projects/dsn.ts';
 import type { ProjectRepository } from '../projects/project-repository.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
-import type { IssuePageData, OverviewData, PageContext, ProjectPageData, QueuePageData } from './dashboard.models.ts';
+import type {
+  IssuePageData,
+  IssueQuery,
+  OverviewData,
+  PageContext,
+  ProjectPageData,
+  QueuePageData,
+  TagSummary,
+} from './dashboard.models.ts';
+import type { StackParser } from './stack-parser.ts';
 
 /** Collects what the dashboard pages show. */
 @injectable()
 export class DashboardService {
+  /** Days in the event charts. */
+  public static readonly CHART_DAYS = 14;
+  private static readonly TAG_VALUES = 5;
+
   public constructor(
     @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.ProjectRepository) private readonly projects: ProjectRepository,
@@ -18,52 +33,143 @@ export class DashboardService {
     @inject(TYPES.EventRepository) private readonly events: EventRepository,
     @inject(TYPES.QueueService) private readonly queueService: QueueService,
     @inject(TYPES.CouchClient) private readonly couch: CouchClient,
+    @inject(TYPES.StackParser) private readonly stacks: StackParser,
   ) {}
 
   public async overview(): Promise<OverviewData> {
+    const [ctx, daily] = await Promise.all([this.ctx(null), this.issues.dailyByProject(DashboardService.CHART_DAYS)]);
     const [projects, totals] = await Promise.all([this.projects.list(), this.issues.totalsByProject()]);
-    const rows = projects.map((project) => ({
+    const cards = projects.map((project) => ({
       project,
       totals: totals.get(project.slug) ?? { issues: 0, events: 0, lastSeen: null },
+      daily: daily.get(project.slug) ?? DashboardService.zeros(),
     }));
-    rows.sort((a, b) => (b.totals.lastSeen ?? '').localeCompare(a.totals.lastSeen ?? '') || a.project.slug.localeCompare(b.project.slug));
-    return { ctx: this.ctx(), projects: rows };
+    cards.sort((a, b) => (b.totals.lastSeen ?? '').localeCompare(a.totals.lastSeen ?? '') || a.project.slug.localeCompare(b.project.slug));
+    return { ctx, projects: cards };
   }
 
-  public async project(slug: string): Promise<ProjectPageData | null> {
+  public async project(slug: string, query: IssueQuery): Promise<ProjectPageData | null> {
     const project = await this.projects.get(slug);
     if (!project) return null;
-    const all = await this.issues.listForProject(slug);
-    const pageSize = this.config.dashboard.pageSize;
-    return { ctx: this.ctx(), project, issues: all.slice(0, pageSize), totalIssues: all.length, pageSize };
+    const [ctx, all, daily] = await Promise.all([
+      this.ctx(slug),
+      this.issues.listForProject(slug),
+      this.issues.dailyByIssue(slug, DashboardService.CHART_DAYS),
+    ]);
+    const levelCounts: Partial<Record<EventLevel, number>> = {};
+    for (const s of all) levelCounts[s.issue.level] = (levelCounts[s.issue.level] ?? 0) + 1;
+
+    const q = query.q.toLowerCase();
+    const matching = all.filter(
+      (s) =>
+        (!query.level || s.issue.level === query.level) &&
+        (!q || s.issue.title.toLowerCase().includes(q) || s.issue.culprit.toLowerCase().includes(q)),
+    );
+    matching.sort(DashboardService.comparator(query.sort));
+    const size = this.config.dashboard.pageSize;
+    const pages = Math.max(1, Math.ceil(matching.length / size));
+    const page = Math.min(query.page, pages);
+    const rows = matching.slice((page - 1) * size, page * size).map((s) => ({ ...s, daily: daily.get(s.issue.issueId) ?? DashboardService.zeros() }));
+    return {
+      ctx,
+      project,
+      dsn: Dsn.forProject(this.config.api.publicUrl, project),
+      rows,
+      total: all.length,
+      matching: matching.length,
+      page,
+      pages,
+      query: { ...query, page },
+      levelCounts,
+    };
   }
 
-  public async issue(issueId: string): Promise<IssuePageData | null> {
+  public async issue(issueId: string, eventId: string | null): Promise<IssuePageData | null> {
     const issue = await this.issues.get(issueId);
     if (!issue) return null;
-    const [project, stats, events] = await Promise.all([
+    const [ctx, project, stats, daily, recent] = await Promise.all([
+      this.ctx(issue.projectSlug),
       this.projects.get(issue.projectSlug),
       this.issues.stats(issue.projectSlug, issue.issueId),
+      this.issues.dailyForIssue(issue.projectSlug, issue.issueId, DashboardService.CHART_DAYS),
       this.events.latestForIssue(issue.issueId, this.config.dashboard.eventsPerIssue),
     ]);
-    return { ctx: this.ctx(), project, issue, stats, events, couchDocUrl: this.couch.fauxtonDocUrl(IssueRepository.docId(issue.issueId)) };
+    let event: EventDoc | null = recent[0] ?? null;
+    if (eventId) {
+      const chosen = await this.events.get(eventId);
+      if (chosen && chosen.issueId === issue.issueId) event = chosen;
+    }
+    return {
+      ctx,
+      project,
+      issue,
+      stats,
+      daily,
+      event,
+      frames: event?.exception?.stacktrace ? this.stacks.parse(event.exception.stacktrace) : [],
+      recent,
+      tags: DashboardService.tagSummary(recent),
+      couchDocUrl: this.couch.fauxtonDocUrl(IssueRepository.docId(issue.issueId)),
+    };
   }
 
   public async queue(): Promise<QueuePageData> {
-    const [counts, problems] = await Promise.all([
+    const [ctx, counts, problems] = await Promise.all([
+      this.ctx(null),
       this.queueService.stateCounts(),
       this.queueService.problemJobs(this.config.dashboard.pageSize),
     ]);
-    return { ctx: this.ctx(), counts, problems, queues: [this.config.queue.ingest.name, this.config.queue.notify.name] };
+    return { ctx, counts, problems, queues: [this.config.queue.ingest.name, this.config.queue.notify.name] };
   }
 
-  private ctx(): PageContext {
+  private async ctx(activeSlug: string | null): Promise<PageContext> {
+    const [projects, totals] = await Promise.all([this.projects.list(), this.issues.totalsByProject()]);
     return {
       generatedAt: new Date(),
       refreshSec: this.config.dashboard.refreshSec,
       couchUrl: this.couch.fauxtonDbUrl(),
-      mailUiUrl: this.config.mail.uiUrl,
       publicUrl: this.config.api.publicUrl,
+      nav: projects.map((p) => ({ slug: p.slug, name: p.name, issues: totals.get(p.slug)?.issues ?? 0 })),
+      activeSlug,
+      chartDays: DashboardService.CHART_DAYS,
+      firstDay: IssueRepository.today() - DashboardService.CHART_DAYS + 1,
     };
+  }
+
+  /** environment, release, server and every tag key with its most frequent values over the sample. */
+  private static tagSummary(events: EventDoc[]): TagSummary[] {
+    const counts = new Map<string, Map<string, number>>();
+    const add = (key: string, value: string) => {
+      if (!value) return;
+      let m = counts.get(key);
+      if (!m) counts.set(key, (m = new Map()));
+      m.set(value, (m.get(value) ?? 0) + 1);
+    };
+    for (const e of events) {
+      add('environment', e.environment);
+      add('release', e.release);
+      add('server', e.serverName);
+      if (e.user?.id || e.user?.email) add('user', e.user.email ?? e.user.id ?? '');
+      for (const [k, v] of Object.entries(e.tags ?? {})) add(k, v);
+    }
+    return [...counts.entries()].map(([key, m]) => {
+      const values = [...m.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
+      return { key, values: values.slice(0, DashboardService.TAG_VALUES), total: values.reduce((n, v) => n + v.count, 0) };
+    });
+  }
+
+  private static comparator(sort: IssueQuery['sort']): (a: IssueSummary, b: IssueSummary) => number {
+    switch (sort) {
+      case 'first':
+        return (a, b) => b.stats.firstSeen.localeCompare(a.stats.firstSeen);
+      case 'events':
+        return (a, b) => b.stats.count - a.stats.count || b.stats.lastSeen.localeCompare(a.stats.lastSeen);
+      case 'last':
+        return (a, b) => b.stats.lastSeen.localeCompare(a.stats.lastSeen);
+    }
+  }
+
+  private static zeros(): number[] {
+    return new Array<number>(DashboardService.CHART_DAYS).fill(0);
   }
 }

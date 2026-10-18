@@ -3,7 +3,7 @@ import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import type { EventDoc, IssueDoc } from '../issues/issues.models.ts';
 import type { Project } from '../projects/projects.models.ts';
-import type { MailMessage } from './notify.models.ts';
+import type { MailContent } from './notify.models.ts';
 
 /** Builds the "new issue" e-mail (plain text + simple HTML). */
 @injectable()
@@ -13,7 +13,7 @@ export class IssueMailComposer {
 
   public constructor(@inject(TYPES.Config) private readonly config: AppConfig) {}
 
-  public compose(project: Project, issue: IssueDoc, event: EventDoc | null, recipients: string[]): MailMessage {
+  public compose(project: Project, issue: IssueDoc, event: EventDoc | null): MailContent {
     const link = `${this.config.api.publicUrl}/dashboard/issues/${encodeURIComponent(issue.issueId)}`;
     const title = issue.title.replace(/\s+/g, ' ').slice(0, IssueMailComposer.SUBJECT_TITLE_CHARS);
     const stack = (event?.exception?.stacktrace ?? '').split(/\r?\n/).slice(0, IssueMailComposer.STACK_LINES).join('\n');
@@ -54,7 +54,9 @@ ${stack ? `<pre style="background:#f2f2f7;padding:10px;border-radius:6px;font-si
 <p><a href="${e(link)}">Open the issue</a></p>
 <p style="color:#6e6e73;font-size:12px">You get one e-mail per new issue; repeated occurrences are only counted.</p></div>`;
 
-    return { to: recipients, subject: `[${project.slug}] New issue: ${title}`, text, html };
+    // env values are trimmed, so the separator after the prefix is added here
+    const prefix = this.config.mail.subjectPrefix ? `${this.config.mail.subjectPrefix} ` : '';
+    return { subject: `${prefix}[${project.slug}] New issue: ${title}`, text, html };
   }
 
   private static esc(s: string): string {

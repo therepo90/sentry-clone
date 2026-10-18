@@ -8,6 +8,7 @@ import type { IssueDoc } from '../issues/issues.models.ts';
 import type { ProjectInputValidator } from '../projects/project-input.validator.ts';
 import type { ProjectKeyVerifier } from '../projects/project-key-verifier.ts';
 import type { ProjectRepository } from '../projects/project-repository.ts';
+import { Dsn } from '../projects/dsn.ts';
 import type { Project } from '../projects/projects.models.ts';
 import type { AuthGuard } from './auth-guard.ts';
 import type { Controller } from './api.models.ts';
@@ -41,15 +42,15 @@ export class AdminController implements Controller {
       const project = await this.projects.create(input);
       if (!project) throw new HttpError(409, `Project "${input.slug}" already exists`);
       this.keys.remember(project);
-      res.status(201).json(project);
+      res.status(201).json(this.withDsn(project));
     });
 
     r.get('/projects', async (_req, res) => {
-      res.json(await this.projects.list());
+      res.json((await this.projects.list()).map((p) => this.withDsn(p)));
     });
 
     r.get('/projects/:slug', async (req, res) => {
-      res.json(await this.requireProject(req.params.slug));
+      res.json(this.withDsn(await this.requireProject(req.params.slug)));
     });
 
     r.patch('/projects/:slug', async (req, res) => {
@@ -57,14 +58,14 @@ export class AdminController implements Controller {
       const project = await this.projects.update(req.params.slug, input);
       if (!project) throw new HttpError(404, 'Project not found');
       this.keys.remember(project);
-      res.json(project);
+      res.json(this.withDsn(project));
     });
 
     r.post('/projects/:slug/rotate-key', async (req, res) => {
       const project = await this.projects.rotateKey(req.params.slug);
       if (!project) throw new HttpError(404, 'Project not found');
       this.keys.remember(project);
-      res.json(project);
+      res.json(this.withDsn(project));
     });
 
     r.get('/projects/:slug/issues', async (req, res) => {
@@ -88,6 +89,10 @@ export class AdminController implements Controller {
     });
 
     return r;
+  }
+
+  private withDsn(project: Project): Project & { dsn: string } {
+    return { ...project, dsn: Dsn.forProject(this.config.api.publicUrl, project) };
   }
 
   private async requireProject(slug: string): Promise<Project> {

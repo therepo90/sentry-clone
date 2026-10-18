@@ -11,7 +11,7 @@ import { TYPES } from '../di/types.ts';
  */
 @injectable()
 export class AuthGuard {
-  private static readonly REALM = 'sentry-clone';
+  private static readonly REALM = 'lighty-errors';
 
   public constructor(@inject(TYPES.Config) private readonly config: AppConfig) {}
 

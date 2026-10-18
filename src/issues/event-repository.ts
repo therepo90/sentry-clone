@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import { TYPES } from '../di/types.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
 import type { CreateOutcome } from '../storage/couch.models.ts';
-import { SentryDesign } from '../storage/sentry-design.ts';
+import { LightyDesign } from '../storage/lighty-design.ts';
 import type { EventDoc } from './issues.models.ts';
 
 /** Events in CouchDB (`event:<eventId>`). */
@@ -27,7 +27,7 @@ export class EventRepository {
   }
 
   public async latestForIssue(issueId: string, limit: number): Promise<EventDoc[]> {
-    const res = await this.couch.view<[string, number], null, EventDoc>(SentryDesign.NAME, SentryDesign.EVENTS_BY_ISSUE, {
+    const res = await this.couch.view<[string, number], null, EventDoc>(LightyDesign.NAME, LightyDesign.EVENTS_BY_ISSUE, {
       // descending: start at the high end
       startkey: [issueId, {}],
       endkey: [issueId],

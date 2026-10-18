@@ -5,6 +5,7 @@ import { HttpError } from '../api/http-error.ts';
 import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import { EVENT_LEVELS, type ReportedEvent } from '../issues/issues.models.ts';
+import type { EventCheck } from './ingest.models.ts';
 
 /**
  * Validates a reported event (POST body) and fills defaults. Long texts are truncated instead of
@@ -59,29 +60,38 @@ export class EventValidator {
 
   /** Throws HttpError(400) with the zod issues. */
   public parse(body: unknown, receivedAt: string): ReportedEvent {
+    const result = this.check(body, receivedAt);
+    if (!result.ok) throw new HttpError(400, 'Invalid event', result.errors);
+    return result.event;
+  }
+
+  /** Like parse, without throwing (used for batches: one bad event must not reject the others). */
+  public check(body: unknown, receivedAt: string): EventCheck {
     const parsed = this.schema.safeParse(body ?? {});
     if (!parsed.success) {
-      throw new HttpError(
-        400,
-        'Invalid event',
-        parsed.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(root)', message: i.message })),
-      );
+      return {
+        ok: false,
+        errors: parsed.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(root)', message: i.message })),
+      };
     }
     const e = parsed.data;
     return {
-      eventId: (e.eventId ?? uuidv4()).toLowerCase(),
-      timestamp: e.timestamp ? new Date(e.timestamp).toISOString() : receivedAt,
-      level: e.level,
-      message: e.message ?? '',
-      exception: e.exception ?? null,
-      fingerprint: e.fingerprint ?? [],
-      environment: e.environment ?? '',
-      release: e.release ?? '',
-      serverName: e.serverName ?? '',
-      tags: e.tags ?? {},
-      extra: e.extra ?? {},
-      user: e.user ?? {},
-      request: e.request ?? null,
+      ok: true,
+      event: {
+        eventId: (e.eventId ?? uuidv4()).toLowerCase(),
+        timestamp: e.timestamp ? new Date(e.timestamp).toISOString() : receivedAt,
+        level: e.level,
+        message: e.message ?? '',
+        exception: e.exception ?? null,
+        fingerprint: e.fingerprint ?? [],
+        environment: e.environment ?? '',
+        release: e.release ?? '',
+        serverName: e.serverName ?? '',
+        tags: e.tags ?? {},
+        extra: e.extra ?? {},
+        user: e.user ?? {},
+        request: e.request ?? null,
+      },
     };
   }
 }

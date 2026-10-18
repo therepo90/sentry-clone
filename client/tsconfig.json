@@ -1,0 +1,21 @@
+{
+  // Builds the library to client/dist (ESM + .d.ts). From the repo root: npm run client:build
+  // A published library: relative imports use .js (resolved to .ts by TypeScript), so the .d.ts files work for consumers.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "skipLibCheck": true,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src/**/*.ts"]
+}

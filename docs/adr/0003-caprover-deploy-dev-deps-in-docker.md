@@ -1,6 +1,6 @@
 # 0003. Caprover deploy, dev dependencies in docker
 
-- Status: Accepted
+- Status: Accepted, amended by 0004
 - Date: 2026-10-18
 - Commit: this commit
 

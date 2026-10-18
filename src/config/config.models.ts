@@ -1,4 +1,5 @@
 import type { LogLevel } from '../logging/logger.models.ts';
+import type { MailHttpBodyFormat, MailTransportName } from '../notify/notify.models.ts';
 
 export interface StartupSettings {
   retryAttempts: number;
@@ -22,6 +23,8 @@ export interface ApiSettings {
   /** API_SECRET: `Authorization: Bearer <secret>` for the admin API (projects, issues JSON). */
   adminSecret: string;
   requestLog: RequestLogSettings;
+  /** Max events in one POST /api/projects/:slug/events/batch. */
+  maxBatchEvents: number;
   /** How long a project (and its key) is cached by the ingest endpoint. */
   projectCacheSec: number;
 }
@@ -77,7 +80,7 @@ export interface QueueSettings {
   notify: QueueDefinition;
 }
 
-export interface MailSettings {
+export interface SmtpSettings {
   host: string;
   port: number;
   secure: boolean;
@@ -86,8 +89,24 @@ export interface MailSettings {
   password: string;
   timeoutMs: number;
   from: string;
-  /** Optional link to a mail UI (Mailpit in dev) shown in the dashboard. */
-  uiUrl: string;
+}
+
+/** The HTTP mail service: POST { to, subject, body, pw } (one recipient per request). */
+export interface HttpMailSettings {
+  url: string;
+  /** Sent as `pw` (secret, from .env). */
+  password: string;
+  timeoutMs: number;
+  bodyFormat: MailHttpBodyFormat;
+}
+
+export interface MailSettings {
+  /** http = HTTP mail service, smtp = SMTP server, log = only log the mail (dev). */
+  transport: MailTransportName;
+  /** Prepended to every subject, followed by a space, e.g. "MyCompany". */
+  subjectPrefix: string;
+  http: HttpMailSettings;
+  smtp: SmtpSettings;
 }
 
 export interface AppConfig {

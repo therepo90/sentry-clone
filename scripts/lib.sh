@@ -9,7 +9,6 @@ API_PORT=$(envval PORT 3000)
 API_URL=$(envval API_URL "http://localhost:$API_PORT")
 COUCHDB_PORT=$(envval COUCHDB_PORT 5984)
 POSTGRES_PORT=$(envval POSTGRES_PORT 5433)
-MAILPIT_UI_PORT=$(envval MAILPIT_UI_PORT 8025)
 PID_FILE=.app.pid
 APP_LOG=app.log
 

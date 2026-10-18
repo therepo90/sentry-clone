@@ -47,16 +47,24 @@ export interface EventDoc extends CouchDoc, Omit<ReportedEvent, 'fingerprint'> {
   fingerprint: string[];
 }
 
-export type NotificationStatus = 'pending' | 'sent' | 'skipped';
+export type NotificationStatus = 'pending' | 'sent' | 'skipped' | 'failed';
 
+/**
+ * E-mail state of an issue. Mails go out one recipient at a time and every delivery is recorded, so a
+ * retried job continues where the previous attempt stopped instead of mailing everybody again.
+ */
 export interface IssueNotification {
+  /** pending until every recipient was handled; then sent (>= 1 delivered), failed (all rejected) or skipped. */
   status: NotificationStatus;
   at: string | null;
-  recipients: string[];
-  messageId: string | null;
-  /** Why it was skipped. */
+  deliveredTo: string[];
+  /** Recipients the mail service refused permanently (not retried). */
+  rejected: string[];
+  /** Why it was skipped / what was rejected. */
   reason: string | null;
 }
+
+export type DeliveryOutcome = 'delivered' | 'rejected';
 
 /**
  * A group of events with the same fingerprint, stored as `issue:<issueId>`. Written once when the

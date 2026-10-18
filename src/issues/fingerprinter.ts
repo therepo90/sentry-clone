@@ -37,7 +37,7 @@ export class Fingerprinter {
       .update(`${projectSlug}\n${parts.join('\n')}`)
       .digest('hex')
       .slice(0, Fingerprinter.ID_LENGTH);
-    return { issueId, parts, title: Fingerprinter.title(event), culprit: frames[0] ?? '' };
+    return { issueId, parts, title: Fingerprinter.title(event), culprit: exception ? Fingerprinter.culprit(exception.stacktrace) : '' };
   }
 
   /** Recognized stack frames, normalized, top first. */
@@ -64,6 +64,23 @@ export class Fingerprinter {
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, Fingerprinter.MAX_PART);
+  }
+
+  /** Where it happened, for people: the top frame without line/column numbers but with the real file name. */
+  public static culprit(stacktrace: string): string {
+    for (const raw of stacktrace.split(/\r?\n/)) {
+      const line = raw.trim();
+      const frame = line.startsWith('at ') ? line.slice(3) : /^File ".+", line \d+/.test(line) || /^[^\s@]*@\S+:\d+/.test(line) ? line : null;
+      if (frame !== null) {
+        return frame
+          .replace(/:\d+(?::\d+)?(?=\)?$)/, '')
+          .replace(/, line \d+/, '')
+          .replace(/\?[^\s):]*/g, '')
+          .trim()
+          .slice(0, Fingerprinter.MAX_PART);
+      }
+    }
+    return '';
   }
 
   public static normalizeMessage(message: string): string {
