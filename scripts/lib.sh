@@ -9,6 +9,7 @@ API_PORT=$(envval PORT 3000)
 API_URL=$(envval API_URL "http://localhost:$API_PORT")
 COUCHDB_PORT=$(envval COUCHDB_PORT 5984)
 POSTGRES_PORT=$(envval POSTGRES_PORT 5433)
+MAILPIT_UI_PORT=$(envval MAILPIT_UI_PORT 8025)
 PID_FILE=.app.pid
 APP_LOG=app.log
 
@@ -51,6 +52,15 @@ ensure_deps() {
     npm install --no-fund --no-audit || { fail "npm install failed"; exit 1; }
   fi
   ok "npm dependencies installed"
+}
+
+# Build the Svelte app and the Astro landing page when they are missing (the API serves web/dist and landing/dist).
+ensure_front() {
+  if [ ! -f web/dist/index.html ] || [ ! -f landing/dist/index.html ]; then
+    info "building the app (web/) and the landing page (landing/)..."
+    npm run -s build:front || { fail "front-end build failed (npm run build:front)"; exit 1; }
+  fi
+  ok "front-ends built (web/dist, landing/dist)"
 }
 
 # Kill a process by PID on Windows (Git Bash) or Unix.

@@ -79,8 +79,9 @@ A lightweight, self-hosted error tracker in the spirit of Sentry — deliberatel
 each) report errors over HTTP, usually through the **client library** in `client/` (Sentry-like API). The API only
 validates and enqueues (**pg-boss**); a worker groups events into **issues** by fingerprint and stores everything in
 **CouchDB**; the first event of a new issue triggers **one e-mail per recipient** (HTTP mail service, SMTP, or log),
-repeats are only counted. A server-rendered dashboard (light theme) shows projects, issues, events and the queues.
-One process, deployed with **Caprover** (Dockerfile + captain-definition).
+repeats are only counted. The **app** (`web/`, Svelte 5 + SCSS, at `/app`) shows projects, issues, events and the
+queues from JSON under `/app/api`; the **landing page + pricing** (`landing/`, Astro + SCSS) is served at `/`.
+One process serves all of it, deployed with **Caprover** (Dockerfile + captain-definition).
 
 ```
 app + client/ ── POST /api/projects/:slug/events[/batch] (X-Project-Key) ──▶ IngestController ──▶ pg-boss "ingest"
@@ -90,14 +91,16 @@ app + client/ ── POST /api/projects/:slug/events[/batch] (X-Project-Key) ─
                                                                ◀── event (create-only) ─┤
                               pg-boss "notify" (job id = uuidv5(issueId)) ◀── if pending ┘
                                    └──▶ NotificationProcessor ──▶ Mailer (http | smtp | log), per recipient, progress on the issue
-operator ── /api/projects* (Bearer API_SECRET) · /dashboard (Basic auth) · /health · /metrics
+operator ── /api/projects* (Bearer API_SECRET) · /app + /app/api/* (Basic auth, Svelte app) · / (landing, Astro) · /health · /metrics
 ```
 
 Decisions and reasons: `docs/adr/` — read the index before larger changes.
 
 ## Stack
-Node 26 · TypeScript · inversify · zod · Express 5 · pg-boss 10 (Postgres 14+) · CouchDB 3 · got · nodemailer · uuid · tsx.
-Dev dependencies in docker: Postgres (:5433), CouchDB (:5984). E-mails in dev: `MAIL_TRANSPORT=log` (written to app.log).
+API: Node 26 · TypeScript · inversify · zod · Express 5 · pg-boss 10 (Postgres 14+) · CouchDB 3 · got · nodemailer · uuid · tsx.
+App (`web/`): Svelte 5 (runes) · Vite · SCSS (sass) · no router/state libraries. Landing (`landing/`): Astro · SCSS.
+npm workspaces: `client`, `web`, `landing` - one `npm install` at the root.
+Dev dependencies in docker: Postgres (:5433), CouchDB (:5984), Mailpit (SMTP :1025, UI :8025; `MAIL_TRANSPORT=smtp`).
 `client/`: zero-dependency TypeScript library (fetch), its own package `lighty-errors-client`.
 
 ## Commands
@@ -109,15 +112,20 @@ nvm use
 ./scripts/app.sh dev           #    watch src/                                                       (npm run app:dev)
 ./scripts/app.sh --bg          #    ...in background (app.log); ./scripts/app.sh stop
 ./scripts/report.sh <slug> <key> ["msg"]   # 3) HTTP client: report one error with curl               (npm run report)
-./scripts/example.sh           #    client library example: init(dsn), captureException, flush, crash (npm run example)
-./selftest.sh                  # all of the above + typecheck + scripts/e2e.ts + example             (npm run selftest)
-npm run build && npm start     # compiled (docker image)
+./scripts/example.sh           #    client examples: example.ts, demo-api.ts (captureException), crash  (npm run example)
+./selftest.sh                  # all of the above + typecheck + scripts/e2e.ts + examples           (npm run selftest)
+npm run dev:web:mock           # the app on mock data, no API needed (http://localhost:5173/app/)
+npm run dev:web                # the app with hot reload against a running API (proxy /app/api -> :3000)
+npm run dev:landing            # the landing page (http://localhost:4321/)
+npm run build && npm start     # build web + landing + API, run compiled (what the docker image does)
+npm run check:web              # svelte-check
 npm run client:build           # client/dist (ESM + .d.ts)
 npm run deploy                 # typecheck + caprover deploy of branch main (needs CAPROVER_PW)
 ```
 
-UIs: dashboard `http://localhost:3000/dashboard` (user `DASHBOARD_USER`, password `DASHBOARD_PASSWORD` or `API_SECRET`)
-· queues/failed jobs `/dashboard/queue` · CouchDB Fauxton `http://localhost:5984/_utils` · `/metrics` · `/health`.
+UIs: app `http://localhost:3000/app/` (user `DASHBOARD_USER`, password `DASHBOARD_PASSWORD` or `API_SECRET`); its sidebar
+section "Maintenance" links queues/failed jobs (`/app/queue`), CouchDB Fauxton, Mailpit (`MAIL_UI_URL`), `/health`,
+`/metrics` · landing `http://localhost:3000/` and `/pricing/`.
 
 ## Layout
 
@@ -135,11 +143,15 @@ src/
   notify/                      MailerFactory -> HttpMailer | SmtpMailer | LogMailer, IssueMailComposer,
                                NotificationProcessor (per recipient, time budget), QueueWorkers
   queue/                       QueueService (pg-boss wrapper, queue stats for the dashboard)
-  dashboard/                   DashboardService, DashboardView + DashboardStyles (server-rendered HTML), StackParser
-  api/                         ApiServer, IngestController (+batch, CORS), AdminController, DashboardController,
-                               Health/Metrics, AuthGuard
+  dashboard/                   DashboardService (JSON for the app), dashboard.models.ts (mirrored in web/), StackParser
+  api/                         ApiServer, IngestController (+batch, CORS), AdminController, AppApiController (/app/api),
+                               StaticSitesController (/app SPA + landing), Health/Metrics, AuthGuard
+web/                           the app: Svelte 5 + Vite + SCSS. src/lib (api.models.ts, http-api, mock-api, router.svelte.ts,
+                               format), src/components (Sidebar with "Maintenance", Torch logo, BarChart, StackTrace...),
+                               src/pages (Overview, Project, Issue, Queue), src/styles/_tokens.scss, app.scss
+landing/                       Astro + SCSS: src/pages/index.astro, pricing.astro, components (Plans, AppPreview, Torch)
 client/                        lighty-errors-client: src/ (LightyClient, HttpTransport, parseDsn, index = Sentry-like API),
-                               example/example.ts, README.md
+                               example/example.ts, example/demo-api.ts (HTTP API using captureException), README.md
 scripts/                       lib.sh, deps.sh, app.sh, report.sh, example.sh, e2e.ts (self test client)
 Dockerfile, captain-definition Caprover deploy · docker-compose.yml dev deps (+ app profile)
 docs/adr/                      architecture decision records
@@ -157,7 +169,9 @@ docs/adr/                      architecture decision records
 | `POST` | `/api/projects/:slug/rotate-key` | Bearer | new key, old one rejected at once |
 | `GET` | `/api/projects/:slug/issues` | Bearer | issues with `count`, `firstSeen`, `lastSeen`, `notification` |
 | `GET` | `/api/issues/:id` | Bearer | issue + latest events |
-| `GET` | `/dashboard`, `/dashboard/projects/:slug?q=&level=&sort=last\|first\|events&page=`, `/dashboard/issues/:id?event=`, `/dashboard/queue` | Basic | HTML |
+| `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&sort=last\|first\|events&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | Basic | JSON for the app |
+| `GET` | `/app/*` | Basic | the app (web/dist, index.html for client routes); `/dashboard*` redirects here |
+| `GET` | `/`, `/pricing/` | open | landing page (landing/dist) |
 | `GET` | `/health`, `/metrics` | open | Postgres + CouchDB; memory + jobs per queue/state |
 
 Ingest routes send CORS headers (`*`) so browsers can report. DSN: `<scheme>://<key>@<host>[/base]/<slug>` (from `PUBLIC_URL`).
@@ -183,18 +197,26 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
 6. **Multi-project:** every document carries `projectSlug`; the issue id hashes the slug. Project keys are compared in
    constant time; unknown project and wrong key look the same (401).
 7. **Expiry > work** for ingest (`INGEST_EXPIRE_SEC` ≥ 4 CouchDB timeouts, zod-enforced).
-8. Admin API needs `API_SECRET`; the dashboard is behind Basic auth (stack traces, keys); `/health` and `/metrics`
-   stay open and expose no data. Everything rendered is HTML-escaped (`DashboardView.esc`).
+8. Admin API needs `API_SECRET`; the app and `/app/api` are behind Basic auth (stack traces, keys); `/health`,
+   `/metrics` and the landing page stay open and expose no data. The app renders data only through Svelte's escaping
+   (never `{@html}` with event data).
 9. Fingerprint = client `fingerprint`, else exception type + top `FINGERPRINT_FRAMES` frames without line/column numbers,
    query strings and hashes, else type + message with numbers/ids replaced. Changing it regroups future events (ADR).
 10. **client/**: no runtime dependencies, never throws into the host app, never blocks it (timer `unref`), keeps events
     on network errors/5xx/429 (backoff 1–60 s, same eventIds), splits on 413, drops on other 4xx with a warning,
     flushes on `beforeExit`, reports uncaught exceptions and exits(1) like Node. Being a published library it uses
     `.js` relative imports (its `.d.ts` must work for consumers) — the one exception to Part 1.
+11. **App ↔ API contract**: `src/dashboard/dashboard.models.ts` and `web/src/lib/api.models.ts` describe the same JSON;
+    change both together. `/app/api/*` never falls through to index.html. The mock (`web/src/lib/mock-api.ts`) must
+    implement the same `Api` interface so `npm run dev:web:mock` keeps working.
+12. **One build**: `npm run build` builds web/, landing/ and the API; the image serves web/dist and landing/dist
+    (`WEB_DIST_DIR`, `LANDING_DIST_DIR`). Missing builds answer with a hint, the API keeps working.
 
 ## Checks specific to this app
 - `./selftest.sh` ends with `✔ self test succeeded` (grouping, duplicate eventId, exactly 2 logged e-mails, example run + crash).
 - Touched ingest/notify? Same error twice → 1 issue, count 2, 1 mail per recipient; mail service down → notify job
-  retries (`/dashboard/queue`) and mails each recipient once when it is back; CouchDB down → `POST …/events` still 202
+  retries (`/app/queue`) and mails each recipient once when it is back; CouchDB down → `POST …/events` still 202
   for a recently used project and the events are stored after CouchDB returns.
 - Touched client/? `npm run client:build` and `./scripts/example.sh`; check the crash run exits 1 and its event arrives.
+- Touched web/? `npm run check:web`, `npm run dev:web:mock` (every page, narrow window too), `npm run build`.
+- Touched landing/? `npm run dev:landing`, `npm run build`.

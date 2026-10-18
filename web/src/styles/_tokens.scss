@@ -1,0 +1,36 @@
+// Design tokens for SCSS (breakpoints, mixins). Colors live as CSS custom properties in app.scss
+// so components and charts share one palette.
+
+$bp-wide: 1100px;
+$bp-narrow: 860px;
+$radius: 8px;
+$radius-lg: 12px;
+
+@mixin narrow {
+  @media (max-width: $bp-narrow) {
+    @content;
+  }
+}
+
+@mixin wide-only {
+  @media (min-width: $bp-wide + 1) {
+    @content;
+  }
+}
+
+@mixin truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin panel {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: $radius-lg;
+}
+
+@mixin mono($size: 13px) {
+  font-family: var(--mono);
+  font-size: $size;
+}

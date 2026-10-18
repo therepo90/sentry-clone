@@ -23,6 +23,7 @@ prepare() {
   step "checking toolchain"
   ensure_node
   ensure_deps
+  ensure_front
   wait_http "http://localhost:$COUCHDB_PORT/_up" 5 "couchdb" >/dev/null || { fail "dependencies are not running - start them: ./scripts/deps.sh"; exit 1; }
   ok "dependencies reachable"
   if port_busy; then
@@ -38,7 +39,7 @@ case "${1:-fg}" in
     step "building + starting the app container"
     docker compose --profile docker-app up -d --build app || exit 1
     wait_http "$API_URL/health" 120 "app" || { docker compose logs --tail=50 app; exit 1; }
-    ok "dashboard: $API_URL/dashboard" ;;
+    ok "app: $API_URL/app/ · landing: $API_URL/" ;;
   --bg)
     [ -f "$PID_FILE" ] && stop_app >/dev/null
     prepare
@@ -47,14 +48,14 @@ case "${1:-fg}" in
     wait_http "$API_URL/health" 90 "api" || { tail -n 30 "$APP_LOG"; exit 1; }
     for _ in $(seq 1 30); do grep -q '"workers started"' "$APP_LOG" 2>/dev/null && break; sleep 1; done
     if grep -q '"workers started"' "$APP_LOG"; then ok "queue workers started"; else fail "workers did not start"; tail -n 30 "$APP_LOG"; exit 1; fi
-    ok "dashboard $API_URL/dashboard (login $(envval DASHBOARD_USER admin) / DASHBOARD_PASSWORD or API_SECRET) · log: $APP_LOG · stop: ./scripts/app.sh stop" ;;
+    ok "app $API_URL/app/ (login $(envval DASHBOARD_USER admin) / DASHBOARD_PASSWORD or API_SECRET) · landing $API_URL/ · log: $APP_LOG · stop: ./scripts/app.sh stop" ;;
   fg)
     prepare
-    step "starting the app (Ctrl+C to stop) · dashboard $API_URL/dashboard"
+    step "starting the app (Ctrl+C to stop) · app $API_URL/app/ · landing $API_URL/"
     PID_FILE="$PID_FILE" exec node --env-file-if-exists=.env --import tsx "$ENTRY" ;;
   dev)
     prepare
-    step "starting the app in watch mode (restarts on src/ changes) · dashboard $API_URL/dashboard"
+    step "starting the API in watch mode (restarts on src/ changes) · app $API_URL/app/ (front-end dev: npm run dev:web)"
     warn "a restart interrupts running jobs; pg-boss retries them after INGEST_EXPIRE_SEC / NOTIFY_EXPIRE_SEC"
     PID_FILE="$PID_FILE" exec node --watch-path=src --env-file-if-exists=.env --import tsx "$ENTRY" ;;
   *) echo "usage: $0 [--bg|stop|dev|docker]"; exit 1 ;;

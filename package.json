@@ -9,10 +9,16 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build:front && npm run build:api",
+    "build:api": "tsc -p tsconfig.json",
+    "build:front": "npm run build -w web && npm run build -w landing",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:web": "npm run check -w web",
     "server": "node --env-file-if-exists=.env --import tsx src/index.ts",
     "dev": "node --watch-path=src --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev:web": "npm run dev -w web",
+    "dev:web:mock": "npm run dev:mock -w web",
+    "dev:landing": "npm run dev -w landing",
     "start": "node dist/src/index.js",
     "deps:up": "bash scripts/deps.sh",
     "deps:down": "bash scripts/deps.sh down",
@@ -44,5 +50,10 @@
     "@types/pg": "^8.15.0",
     "tsx": "^4.20.0",
     "typescript": "^6.0.3"
-  }
+  },
+  "workspaces": [
+    "client",
+    "web",
+    "landing"
+  ]
 }

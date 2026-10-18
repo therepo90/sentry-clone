@@ -1,0 +1,101 @@
+@use './tokens' as *;
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: $paper;
+  color: $ink;
+  font: 17px/1.6 $sans;
+}
+
+a {
+  color: $cobalt;
+}
+
+:focus-visible {
+  outline: 2px solid $flame;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+h1,
+h2,
+h3 {
+  font-family: $display;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+code,
+pre {
+  font-family: $mono;
+}
+
+.container {
+  @include container;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font: 600 16px $sans;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+
+  &:hover {
+    transform: translateY(-1px);
+  }
+
+  &.primary {
+    background: $flame;
+    color: $night;
+
+    &:hover {
+      background: #ff9a3a;
+    }
+  }
+
+  &.ghost {
+    color: inherit;
+    border-color: currentColor;
+    opacity: 0.85;
+  }
+
+  &.dark {
+    background: $ink;
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

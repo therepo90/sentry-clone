@@ -1,0 +1,175 @@
+---
+/** The three plans; used on the landing page (compact) and the pricing page. */
+interface Props {
+  compact?: boolean;
+}
+const { compact = false } = Astro.props;
+
+const plans = [
+  {
+    name: 'Free',
+    price: '$0',
+    period: 'forever',
+    events: '5,000 events / month',
+    blurb: 'Generous enough for side projects and small production apps.',
+    features: ['Unlimited projects', 'E-mail alerts on new issues', 'Stack traces and grouping', '14-day event charts', 'Sentry-like client'],
+    cta: 'Start free',
+    href: '/app/',
+    featured: false,
+  },
+  {
+    name: 'Pro',
+    price: '$10',
+    period: 'per month',
+    events: '100,000 events / month',
+    blurb: 'For teams with real traffic who want alerts they can trust.',
+    features: ['Everything in Free', '20x the event volume', 'E-mail over SMTP or your HTTP mail API', 'Several recipients per project', 'Priority support'],
+    cta: 'Go Pro',
+    href: '/app/',
+    featured: true,
+  },
+  {
+    name: 'Self-hosted',
+    price: '$0',
+    period: 'on your server',
+    events: 'No event limit',
+    blurb: 'Run it yourself: one container, Postgres and CouchDB. Your server is the limit.',
+    features: ['All features', 'Deploy to Caprover in minutes', 'Your data never leaves your server', 'Postgres + CouchDB you own'],
+    cta: 'Read the setup',
+    href: '/#integrations',
+    featured: false,
+  },
+];
+---
+
+<div class:list={['plans', { compact }]}>
+  {
+    plans.map((p) => (
+      <article class:list={['plan', { featured: p.featured }]}>
+        {p.featured && <span class="badge">Most popular</span>}
+        <h3>{p.name}</h3>
+        <p class="price">
+          <b>{p.price}</b>
+          <span>{p.period}</span>
+        </p>
+        <p class="events">{p.events}</p>
+        {!compact && <p class="blurb">{p.blurb}</p>}
+        <ul>
+          {p.features.slice(0, compact ? 3 : undefined).map((f) => (
+            <li>{f}</li>
+          ))}
+        </ul>
+        <a class:list={['btn', p.featured ? 'primary' : 'dark']} href={p.href}>
+          {p.cta}
+        </a>
+      </article>
+    ))
+  }
+</div>
+
+<style lang="scss">
+  @use '../styles/tokens' as *;
+
+  .plans {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    align-items: stretch;
+
+    @include narrow {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .plan {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 28px 26px;
+    border: 1px solid $line;
+    border-radius: 18px;
+    background: $paper;
+
+    &.featured {
+      border-color: $ink;
+      box-shadow:
+        0 0 0 1px $ink,
+        0 24px 60px rgba(28, 35, 51, 0.14);
+    }
+  }
+
+  .badge {
+    position: absolute;
+    top: -12px;
+    left: 26px;
+    background: $flame;
+    color: $night;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 999px;
+  }
+
+  h3 {
+    font-size: 22px;
+  }
+
+  .price {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+
+    b {
+      font-family: $display;
+      font-size: 48px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    span {
+      color: $muted;
+    }
+  }
+
+  .events {
+    font-weight: 600;
+    color: $ink;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: $canvas;
+  }
+
+  .blurb {
+    color: $ink-2;
+  }
+
+  ul {
+    list-style: none;
+    margin: 4px 0 8px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+
+    li {
+      position: relative;
+      padding-left: 24px;
+      color: $ink-2;
+
+      &::before {
+        content: '';
+        position: absolute;
+        left: 2px;
+        top: 7px;
+        width: 11px;
+        height: 6px;
+        border-left: 2px solid $ok;
+        border-bottom: 2px solid $ok;
+        transform: rotate(-45deg);
+      }
+    }
+  }
+</style>

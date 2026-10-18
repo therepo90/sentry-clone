@@ -14,7 +14,7 @@ export class IssueMailComposer {
   public constructor(@inject(TYPES.Config) private readonly config: AppConfig) {}
 
   public compose(project: Project, issue: IssueDoc, event: EventDoc | null): MailContent {
-    const link = `${this.config.api.publicUrl}/dashboard/issues/${encodeURIComponent(issue.issueId)}`;
+    const link = `${this.config.api.publicUrl}/app/issues/${encodeURIComponent(issue.issueId)}`;
     const title = issue.title.replace(/\s+/g, ' ').slice(0, IssueMailComposer.SUBJECT_TITLE_CHARS);
     const stack = (event?.exception?.stacktrace ?? '').split(/\r?\n/).slice(0, IssueMailComposer.STACK_LINES).join('\n');
     const facts: [string, string][] = [

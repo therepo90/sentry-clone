@@ -1,0 +1,32 @@
+// Landing tokens. Same brand as the app: ink, cobalt, and the torch flame.
+$ink: #1c2333;
+$night: #0e1322;
+$night-2: #161d31;
+$paper: #ffffff;
+$canvas: #f5f6f8;
+$line: #e2e5eb;
+$muted: #77809a;
+$ink-2: #454f63;
+$cobalt: #2f5bea;
+$flame: #ff8a1f;
+$flame-2: #ffd34d;
+$ok: #1d8a4e;
+
+$display: 'Bricolage Grotesque', 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+$sans: 'Instrument Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+$mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+$max: 1180px;
+
+@mixin narrow {
+  @media (max-width: 860px) {
+    @content;
+  }
+}
+
+@mixin container {
+  width: 100%;
+  max-width: $max;
+  margin: 0 auto;
+  padding: 0 24px;
+}

@@ -9,3 +9,10 @@ _to_delete
 .app.pid
 caprover.env
 docs
+web/node_modules
+web/dist
+landing/node_modules
+landing/dist
+landing/.astro
+client/node_modules
+client/dist

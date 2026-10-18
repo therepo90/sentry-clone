@@ -1,6 +1,10 @@
-import type { EventDoc, EventLevel, IssueDoc, IssueStats, IssueSummary, ProjectTotals } from '../issues/issues.models.ts';
+import type { EventDoc, EventLevel, IssueDoc, IssueNotification, IssueStats, ProjectTotals } from '../issues/issues.models.ts';
 import type { Project } from '../projects/projects.models.ts';
-import type { ProblemJob, QueueStateCount } from '../queue/queue.models.ts';
+
+/*
+ * JSON the app (web/, Svelte) reads from /app/api/*. Dates are ISO strings. web/src/lib/api.models.ts mirrors
+ * these types - change both together.
+ */
 
 export const ISSUE_SORTS = ['last', 'first', 'events'] as const;
 
@@ -13,15 +17,15 @@ export interface NavProject {
   issues: number;
 }
 
-/** What every dashboard page needs (sidebar, links, chart range). */
-export interface PageContext {
-  generatedAt: Date;
+/** GET /app/api/session - sidebar, links and chart range. */
+export interface SessionData {
+  generatedAt: string;
   refreshSec: number;
   couchUrl: string;
+  mailUiUrl: string;
   publicUrl: string;
   nav: NavProject[];
-  activeSlug: string | null;
-  /** Number of days in the event charts and the UTC day number of the first one. */
+  /** Number of days in the event charts and the UTC day number (days since 1970-01-01) of the first one. */
   chartDays: number;
   firstDay: number;
 }
@@ -44,8 +48,8 @@ export interface ProjectCard {
   daily: number[];
 }
 
+/** GET /app/api/overview */
 export interface OverviewData {
-  ctx: PageContext;
   projects: ProjectCard[];
 }
 
@@ -56,12 +60,30 @@ export interface IssueQuery {
   page: number;
 }
 
-export interface IssueRow extends IssueSummary {
+/** An issue as sent to the app (without CouchDB fields). */
+export interface IssueView {
+  issueId: string;
+  projectSlug: string;
+  title: string;
+  culprit: string;
+  level: EventLevel;
+  fingerprint: string[];
+  firstEventId: string;
+  createdAt: string;
+  notification: IssueNotification;
+}
+
+/** An event as sent to the app (without CouchDB fields). */
+export type EventView = Omit<EventDoc, '_id' | '_rev' | 'type' | 'receivedAtMs'>;
+
+export interface IssueRow {
+  issue: IssueView;
+  stats: IssueStats;
   daily: number[];
 }
 
+/** GET /app/api/projects/:slug/issues?q=&level=&sort=&page= */
 export interface ProjectPageData {
-  ctx: PageContext;
   project: Project;
   dsn: string;
   rows: IssueRow[];
@@ -86,24 +108,41 @@ export interface TagSummary {
   total: number;
 }
 
+/** GET /app/api/issues/:id?event= */
 export interface IssuePageData {
-  ctx: PageContext;
   project: Project | null;
-  issue: IssueDoc;
+  issue: IssueView;
   stats: IssueStats | null;
   daily: number[];
   /** The event shown in full (?event=<id>, default the latest). */
-  event: EventDoc | null;
+  event: EventView | null;
   frames: StackFrame[];
-  recent: EventDoc[];
+  recent: EventView[];
   /** Tag values over the `recent` sample. */
   tags: TagSummary[];
   couchDocUrl: string;
 }
 
-export interface QueuePageData {
-  ctx: PageContext;
-  counts: QueueStateCount[];
-  problems: ProblemJob[];
-  queues: string[];
+export interface QueueCount {
+  queue: string;
+  state: string;
+  count: number;
 }
+
+export interface ProblemJobView {
+  id: string;
+  queue: string;
+  state: string;
+  retryCount: number;
+  createdOn: string;
+  completedOn: string | null;
+  error: string;
+}
+
+/** GET /app/api/queue */
+export interface QueuePageData {
+  queues: string[];
+  counts: QueueCount[];
+  problems: ProblemJobView[];
+}
+

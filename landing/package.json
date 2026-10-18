@@ -1,0 +1,16 @@
+{
+  "name": "lighty-errors-landing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LightyErrors landing page and pricing: Astro + SCSS, static, served by the API at /.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "devDependencies": {
+    "astro": "^5.13.0",
+    "sass": "^1.90.0"
+  }
+}

@@ -2,7 +2,7 @@
 # (./scripts/app.sh) and reaches them via the published ports on localhost.
 #   Postgres  -> localhost:5433 (pg-boss queue; 5433 so it does not clash with a local Postgres)
 #   CouchDB   -> localhost:5984 (projects, issues, events; UI: http://localhost:5984/_utils)
-# E-mails: MAIL_TRANSPORT in .env (dev default "log" = written to app.log).
+#   Mailpit   -> SMTP localhost:1025, UI http://localhost:8025 (catches every e-mail in dev, MAIL_TRANSPORT=smtp)
 #
 # Optional: the app as a container -> docker compose --profile docker-app up -d --build app
 
@@ -41,6 +41,13 @@ services:
       retries: 20
 
 
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
   app:
     build: .
     profiles: ["docker-app"]
@@ -55,6 +62,10 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-lighty}:${POSTGRES_PASSWORD:-lighty}@postgres:5432/${POSTGRES_DB:-lighty}
       COUCHDB_URL: http://couchdb:5984
       COUCHDB_PUBLIC_URL: http://localhost:${COUCHDB_PORT:-5984}
+      MAIL_TRANSPORT: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      MAIL_UI_URL: http://localhost:${MAILPIT_UI_PORT:-8025}
       PID_FILE: ""
     ports:
       - "${API_PORT:-3000}:3000"

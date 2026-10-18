@@ -1,0 +1,444 @@
+---
+import Base from '../layouts/Base.astro';
+import AppPreview from '../components/AppPreview.astro';
+import Plans from '../components/Plans.astro';
+import Torch from '../components/Torch.astro';
+
+const features = [
+  {
+    title: 'Stack traces you can read',
+    text: 'Frames are parsed, your own code is highlighted and library frames fold away. Errors are grouped by where they happen, not by line numbers that change with every deploy.',
+  },
+  {
+    title: 'One e-mail per new error',
+    text: 'The first time an error appears, everyone on the project gets one e-mail. When it happens again, LightyErrors counts it and keeps quiet.',
+  },
+  {
+    title: 'Lightweight by design',
+    text: 'One Node process, Postgres for the queue, CouchDB for the data. No Kafka, no ClickHouse, no twelve containers to babysit.',
+  },
+  {
+    title: 'Self-hosted, so the data stays yours',
+    text: 'Stack traces contain user data and secrets. Keep them on your own server, behind your own login.',
+  },
+  {
+    title: 'Blazing fast ingest',
+    text: 'The API answers 202 in milliseconds and hands the work to a queue. Your app never waits for error reporting.',
+  },
+  {
+    title: 'Nothing lost, nothing counted twice',
+    text: 'Every step is retried and idempotent. If your mail service or database blinks, events and alerts wait and go out once it is back.',
+  },
+];
+---
+
+<Base title="LightyErrors - lightweight, self-hosted error tracking" description="A Sentry-like error tracker that runs on one small server: stack traces, issue grouping and one e-mail per new error. Self-hosted, Caprover-ready, 5,000 events a month free." dark>
+  <main>
+    <section class="hero">
+      <div class="glow" aria-hidden="true"></div>
+      <div class="container hero-in">
+        <div class="mark"><Torch size={64} /></div>
+        <h1>Error tracking that fits on one small server.</h1>
+        <p class="sub">
+          LightyErrors is a lightweight, self-hosted alternative to Sentry: a familiar client, readable stack traces and one e-mail when
+          something new breaks. Deploy it to Caprover in minutes.
+        </p>
+        <div class="ctas">
+          <a class="btn primary" href="/app/">Start free</a>
+          <a class="btn ghost" href="/pricing/">See pricing</a>
+        </div>
+        <p class="fine">5,000 events a month free. No credit card. Or host it yourself with no limit.</p>
+        <div class="shot"><AppPreview /></div>
+      </div>
+    </section>
+
+    <section class="facts" aria-label="At a glance">
+      <div class="container facts-in">
+        <div><b>5,000</b><span>events a month on the free plan</span></div>
+        <div><b>1</b><span>process to run: API, app and workers</span></div>
+        <div><b>202</b><span>answered in milliseconds; the work happens in a queue</span></div>
+        <div><b>1 e-mail</b><span>per new error, never for repeats</span></div>
+      </div>
+    </section>
+
+    <section id="features" class="features">
+      <div class="container">
+        <h2>Everything you open Sentry for. Nothing you have to babysit.</h2>
+        <div class="grid">
+          {
+            features.map((f) => (
+              <article>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="client">
+      <div class="container client-in">
+        <div class="copy">
+          <h2>If you know Sentry, you already know the client.</h2>
+          <p>
+            <code>init</code>, <code>captureException</code>, <code>flush</code>. Events are batched and sent in the background, retried when
+            the network fails, and flushed before your process exits. Uncaught errors are reported automatically.
+          </p>
+          <ul>
+            <li>No dependencies, uses <code>fetch</code></li>
+            <li>Works with Node 18+ and in the browser</li>
+            <li>Same event is never counted twice, even after retries</li>
+          </ul>
+        </div>
+        <pre class="code" aria-label="Client example"><span class="c">// npm i lighty-errors-client</span>
+<span class="k">import</span> * <span class="k">as</span> Lighty <span class="k">from</span> <span class="s">'lighty-errors-client'</span>;
+
+Lighty.<span class="f">init</span>(&#123;
+  dsn: <span class="s">'https://3f9a…@errors.example.com/shop'</span>,
+  environment: <span class="s">'production'</span>,
+  release: <span class="s">'shop@1.4.2'</span>,
+&#125;);
+
+<span class="k">try</span> &#123;
+  <span class="f">checkout</span>(cart);
+&#125; <span class="k">catch</span> (err) &#123;
+  Lighty.<span class="f">captureException</span>(err, &#123; tags: &#123; step: <span class="s">'total'</span> &#125; &#125;);
+&#125;
+
+<span class="k">await</span> Lighty.<span class="f">flush</span>(<span class="n">2000</span>);</pre>
+      </div>
+    </section>
+
+    <section id="integrations" class="integrations">
+      <div class="container">
+        <h2>Plugs into what you already run.</h2>
+        <div class="grid3">
+          <article>
+            <h3>Caprover</h3>
+            <p>The repository ships a Dockerfile and a captain-definition. Add Postgres and CouchDB as one-click apps, set a few variables, run <code>npm run deploy</code>.</p>
+          </article>
+          <article>
+            <h3>SMTP</h3>
+            <p>Send alerts through any mail server or provider: host, port, TLS and login. Mailpit catches everything while you develop.</p>
+          </article>
+          <article>
+            <h3>HTTP mail API</h3>
+            <p>Already have a mail service? LightyErrors posts <code>&#123; to, subject, body, pw &#125;</code> as JSON, one request per recipient, and retries when it is down.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="pricing">
+      <div class="container">
+        <h2>Simple pricing with very high limits.</h2>
+        <p class="lead">Start free with 5,000 events a month. Need more? 100,000 events for $10 a month, or host it yourself.</p>
+        <Plans compact />
+        <p class="more"><a href="/pricing/">Compare the plans in detail</a></p>
+      </div>
+    </section>
+
+    <section class="final">
+      <div class="container final-in">
+        <Torch size={44} />
+        <h2>See your next error before your users report it.</h2>
+        <a class="btn primary" href="/app/">Start free</a>
+      </div>
+    </section>
+  </main>
+</Base>
+
+<style lang="scss">
+  @use '../styles/tokens' as *;
+
+  .hero {
+    position: relative;
+    overflow: hidden;
+    background: $night;
+    color: #fff;
+    padding: 72px 0 0;
+    margin-top: -67px;
+    padding-top: 140px;
+  }
+
+  // the torch light: one warm cone falling on the product
+  .glow {
+    position: absolute;
+    left: 50%;
+    top: -120px;
+    width: 1100px;
+    height: 900px;
+    transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(255, 138, 31, 0.28), rgba(255, 138, 31, 0.08) 55%, transparent 75%);
+    pointer-events: none;
+  }
+
+  .hero-in {
+    position: relative;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .mark {
+    margin-bottom: 26px;
+    filter: drop-shadow(0 0 24px rgba(255, 138, 31, 0.55));
+  }
+
+  h1 {
+    font-size: clamp(40px, 6.4vw, 76px);
+    font-weight: 800;
+    max-width: 15ch;
+  }
+
+  .sub {
+    margin-top: 22px;
+    max-width: 60ch;
+    font-size: 19px;
+    color: #c9cfdc;
+  }
+
+  .ctas {
+    display: flex;
+    gap: 12px;
+    margin-top: 32px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .fine {
+    margin-top: 14px;
+    font-size: 14px;
+    color: #8e97ab;
+  }
+
+  .shot {
+    width: 100%;
+    max-width: 1000px;
+    margin: 56px auto -120px;
+    position: relative;
+  }
+
+  .facts {
+    padding: 170px 0 56px;
+    border-bottom: 1px solid $line;
+  }
+
+  .facts-in {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 28px;
+
+    @include narrow {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    div {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    b {
+      font-family: $display;
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+
+    span {
+      color: $ink-2;
+      font-size: 15px;
+      max-width: 24ch;
+    }
+  }
+
+  .features {
+    padding: 96px 0;
+
+    h2 {
+      font-size: clamp(30px, 4vw, 46px);
+      max-width: 20ch;
+    }
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 40px 36px;
+    margin-top: 52px;
+
+    @include narrow {
+      grid-template-columns: 1fr;
+    }
+
+    article {
+      border-top: 2px solid $ink;
+      padding-top: 18px;
+    }
+
+    h3 {
+      font-size: 21px;
+      margin-bottom: 10px;
+    }
+
+    p {
+      color: $ink-2;
+    }
+  }
+
+  .client {
+    background: $canvas;
+    padding: 96px 0;
+  }
+
+  .client-in {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    gap: 56px;
+    align-items: center;
+
+    @include narrow {
+      grid-template-columns: 1fr;
+    }
+
+    h2 {
+      font-size: clamp(28px, 3.4vw, 40px);
+      margin-bottom: 18px;
+    }
+
+    p {
+      color: $ink-2;
+    }
+
+    ul {
+      margin: 20px 0 0;
+      padding-left: 20px;
+      color: $ink-2;
+
+      li + li {
+        margin-top: 6px;
+      }
+    }
+
+    p code,
+    li code {
+      font-size: 15px;
+      background: $paper;
+      border: 1px solid $line;
+      border-radius: 6px;
+      padding: 0 5px;
+    }
+  }
+
+  .code {
+    margin: 0;
+    background: $night;
+    color: #e6e9f2;
+    border-radius: 16px;
+    padding: 26px 28px;
+    font-size: 14.5px;
+    line-height: 1.7;
+    overflow-x: auto;
+    box-shadow: 0 24px 60px rgba(14, 19, 34, 0.25);
+
+    .c {
+      color: #6f7a93;
+    }
+    .k {
+      color: #ff9a5a;
+    }
+    .s {
+      color: #a6e3a1;
+    }
+    .f {
+      color: #8ab4ff;
+    }
+    .n {
+      color: #ffd34d;
+    }
+  }
+
+  .integrations {
+    padding: 96px 0;
+
+    h2 {
+      font-size: clamp(30px, 4vw, 46px);
+    }
+  }
+
+  .grid3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    margin-top: 44px;
+
+    @include narrow {
+      grid-template-columns: 1fr;
+    }
+
+    article {
+      border: 1px solid $line;
+      border-radius: 18px;
+      padding: 26px;
+    }
+
+    h3 {
+      font-size: 22px;
+      margin-bottom: 10px;
+    }
+
+    p {
+      color: $ink-2;
+    }
+
+    code {
+      font-size: 14px;
+      background: $canvas;
+      border-radius: 6px;
+      padding: 1px 5px;
+    }
+  }
+
+  .pricing {
+    padding: 96px 0;
+    background: $canvas;
+
+    h2 {
+      font-size: clamp(30px, 4vw, 46px);
+    }
+
+    .lead {
+      margin: 14px 0 40px;
+      color: $ink-2;
+      font-size: 19px;
+    }
+
+    .more {
+      margin-top: 28px;
+      text-align: center;
+      font-weight: 600;
+    }
+  }
+
+  .final {
+    background: $night;
+    color: #fff;
+    padding: 90px 0;
+  }
+
+  .final-in {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 22px;
+    text-align: center;
+
+    h2 {
+      font-size: clamp(28px, 4vw, 44px);
+      max-width: 20ch;
+    }
+  }
+</style>

@@ -7,7 +7,8 @@ import { TYPES } from '../di/types.ts';
 import type { Logger } from '../logging/logger.ts';
 import type { AdminController } from './admin.controller.ts';
 import type { Controller } from './api.models.ts';
-import type { DashboardController } from './dashboard.controller.ts';
+import type { AppApiController } from './app-api.controller.ts';
+import type { StaticSitesController } from './static-sites.controller.ts';
 import type { HealthController } from './health.controller.ts';
 import { HttpError } from './http-error.ts';
 import type { IngestController } from './ingest.controller.ts';
@@ -25,7 +26,8 @@ export class ApiServer implements Startable {
     @inject(TYPES.RequestLogger) private readonly requestLogger: RequestLogger,
     @inject(TYPES.IngestController) private readonly ingest: IngestController,
     @inject(TYPES.AdminController) private readonly admin: AdminController,
-    @inject(TYPES.DashboardController) private readonly dashboard: DashboardController,
+    @inject(TYPES.AppApiController) private readonly appApi: AppApiController,
+    @inject(TYPES.StaticSitesController) private readonly sites: StaticSitesController,
     @inject(TYPES.HealthController) private readonly health: HealthController,
     @inject(TYPES.MetricsController) private readonly metrics: MetricsController,
     @inject(TYPES.Logger) logger: Logger,
@@ -42,7 +44,7 @@ export class ApiServer implements Startable {
         reject(err.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use (another instance or an old container?)`) : err),
       );
     });
-    this.logger.info('api listening', { port, dashboard: `${this.config.api.publicUrl}/dashboard` });
+    this.logger.info('api listening', { port, app: `${this.config.api.publicUrl}/app/`, landing: `${this.config.api.publicUrl}/` });
   }
 
   public async stop(): Promise<void> {
@@ -56,10 +58,10 @@ export class ApiServer implements Startable {
     app.disable('x-powered-by');
     app.use(this.requestLogger.middleware());
     app.use(express.json({ limit: this.config.api.bodyLimit }));
-    app.get('/', (_req, res) => res.redirect('/dashboard'));
 
-    // order matters: ingest (project key) before admin (API_SECRET), both under /api
-    const controllers: Controller[] = [this.health, this.metrics, this.ingest, this.admin, this.dashboard];
+    // order matters: ingest (project key) before admin (API_SECRET), both under /api; the app's JSON before the
+    // app's index.html fallback; the static sites last
+    const controllers: Controller[] = [this.health, this.metrics, this.ingest, this.admin, this.appApi, this.sites];
     for (const c of controllers) app.use(c.basePath, c.router());
 
     app.use((_req: Request, _res: Response, next: NextFunction) => next(new HttpError(404, 'Not found')));

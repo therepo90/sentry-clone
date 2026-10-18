@@ -1,0 +1,162 @@
+---
+import '../styles/global.scss';
+import Torch from '../components/Torch.astro';
+
+interface Props {
+  title: string;
+  description: string;
+  /** dark = the header sits on the dark hero */
+  dark?: boolean;
+}
+const { title, description, dark = false } = Astro.props;
+const path = Astro.url.pathname;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" type="image/svg+xml" href="/torch.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+  </head>
+  <body class:list={{ dark }}>
+    <header class="site-head">
+      <div class="container bar">
+        <a class="brand" href="/"><Torch size={30} /><span>LightyErrors</span></a>
+        <nav aria-label="Main">
+          <a href="/#features">Features</a>
+          <a href="/#integrations">Integrations</a>
+          <a href="/pricing/" class:list={{ on: path.startsWith('/pricing') }}>Pricing</a>
+          <a class="signin" href="/app/">Open the app</a>
+        </nav>
+      </div>
+    </header>
+    <slot />
+    <footer class="site-foot">
+      <div class="container foot">
+        <a class="brand" href="/"><Torch size={24} /><span>LightyErrors</span></a>
+        <p>Lightweight, self-hosted error tracking. Your errors stay on your server.</p>
+        <nav aria-label="Footer">
+          <a href="/pricing/">Pricing</a>
+          <a href="/app/">App</a>
+          <a href="/health">Status</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style lang="scss">
+  @use '../styles/tokens' as *;
+
+  .site-head {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: saturate(1.4) blur(10px);
+    border-bottom: 1px solid $line;
+
+    .dark & {
+      background: rgba(14, 19, 34, 0.82);
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 66px;
+    gap: 20px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: $display;
+    font-weight: 800;
+    font-size: 19px;
+    letter-spacing: -0.02em;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    font-size: 15px;
+
+    a {
+      color: inherit;
+      text-decoration: none;
+      opacity: 0.8;
+
+      &:hover,
+      &.on {
+        opacity: 1;
+      }
+    }
+
+    @include narrow {
+      gap: 16px;
+
+      a:not(.signin) {
+        display: none;
+      }
+    }
+  }
+
+  .signin {
+    opacity: 1 !important;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 9px;
+    background: $ink;
+    color: #fff !important;
+
+    .dark & {
+      background: #fff;
+      color: $night !important;
+    }
+  }
+
+  .site-foot {
+    border-top: 1px solid $line;
+    padding: 36px 0 48px;
+    color: $ink-2;
+    font-size: 15px;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    flex-wrap: wrap;
+
+    p {
+      flex: 1;
+      min-width: 240px;
+    }
+
+    .brand {
+      font-size: 16px;
+      color: $ink;
+    }
+
+    nav a {
+      color: $ink-2;
+    }
+  }
+</style>

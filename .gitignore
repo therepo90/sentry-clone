@@ -10,3 +10,7 @@ _to_delete/
 caprover.env
 client/dist/
 client/node_modules/
+web/dist/
+landing/dist/
+landing/.astro/
+demo-api.log

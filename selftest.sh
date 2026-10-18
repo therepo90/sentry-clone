@@ -9,7 +9,7 @@ started=$(date +%s)
 echo "${B}LightyErrors self test${N} · $(date)"
 info "1) dependencies in docker  2) app (API + workers) on this machine  3) typecheck  4) report errors over HTTP + check grouping and e-mails  5) client example  6) summary"
 
-step "1/6 dependencies: Postgres (queues) + CouchDB (data)"
+step "1/6 dependencies: Postgres (queues) + CouchDB (data) + Mailpit (e-mail)"
 ./scripts/deps.sh || { fail "dependencies did not start"; exit 1; }
 
 step "2/6 application: HTTP API + dashboard + queue workers, one process"
@@ -26,9 +26,9 @@ step "5/6 client example: Lighty.init(dsn), captureException, flush, uncaught cr
 
 step "6/6 summary"
 if [ $rc -eq 0 ]; then ok "self test succeeded"; else fail "self test failed (exit $rc) - last app log lines:"; tail -n 20 "$APP_LOG"; fi
-info "dashboard: $API_URL/dashboard   queue: $API_URL/dashboard/queue"
+info "app:       $API_URL/app/   landing: $API_URL/   queue: $API_URL/app/queue"
 info "CouchDB:   http://localhost:$COUCHDB_PORT/_utils/#database/$(envval COUCHDB_DB lighty)/_all_docs"
-info "e-mails:   MAIL_TRANSPORT=$(envval MAIL_TRANSPORT log) (log = lines \"mail (log transport)\" in $APP_LOG)"
+info "e-mails:   Mailpit http://localhost:$MAILPIT_UI_PORT (MAIL_TRANSPORT=$(envval MAIL_TRANSPORT smtp))"
 info "metrics:   $API_URL/metrics · log: $APP_LOG"
 if [ -z "${KEEP_APP:-}" ]; then ./scripts/app.sh stop; else ok "app left running (KEEP_APP=1) - stop: ./scripts/app.sh stop"; fi
 info "took $(( $(date +%s) - started ))s · full log: selftest.log"

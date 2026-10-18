@@ -4,8 +4,8 @@
  *  2. reports 4 events: A twice (different line numbers and ids in the message -> same issue),
  *     A again with the same eventId (-> "duplicate"), B once (other code path -> new issue)
  *  3. waits until the worker processed them: A = 2 events, B = 1, e-mails no longer pending
- *  4. with MAIL_TRANSPORT=log: checks app.log has exactly 2 e-mails for this run (one per new issue, none for
- *     the repeat); with http/smtp the delivery recorded on the issues is checked
+ *  4. checks exactly 2 e-mails went out for this run (one per new issue, none for the repeat): in Mailpit
+ *     (MAIL_TRANSPORT=smtp + E2E_MAILPIT_URL) or in app.log (MAIL_TRANSPORT=log)
  * Run: node --env-file-if-exists=.env --import tsx scripts/e2e.ts   (scripts/selftest.sh does it)
  */
 import got, { type Got } from 'got';
@@ -23,6 +23,7 @@ const env = z
     E2E_TIMEOUT_SEC: z.coerce.number().int().positive().default(60),
     MAIL_TRANSPORT: z.string().default('log'),
     E2E_APP_LOG: z.string().default('app.log'),
+    E2E_MAILPIT_URL: z.string().default(''),
   })
   .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v !== '')));
 
@@ -84,6 +85,16 @@ async function issues(project: Project): Promise<Issue[]> {
   return res.body;
 }
 
+/** Mailpit messages whose subject or body mention the run id. */
+async function mailpitCount(runId: string): Promise<number> {
+  const res = await got.get(`${env.E2E_MAILPIT_URL.replace(/\/+$/, '')}/api/v1/search`, {
+    searchParams: { query: runId },
+    responseType: 'json',
+    retry: { limit: 0 },
+  });
+  return (res.body as { messages_count?: number }).messages_count ?? 0;
+}
+
 /** E-mails written by MAIL_TRANSPORT=log for this run (the subject contains the run id). */
 function loggedMails(runId: string): number {
   if (!existsSync(env.E2E_APP_LOG)) return -1;
@@ -138,10 +149,20 @@ async function main(): Promise<void> {
   else bad(`issue B: expected 1 event, got ${b?.count ?? 'no issue'}`);
   for (const [name, issue] of [['A', a], ['B', b]] as const) {
     if (issue?.notification.status === 'sent') ok(`issue ${name}: e-mail sent to ${issue.notification.deliveredTo.join(', ')}`);
-    else bad(`issue ${name}: e-mail status ${issue?.notification.status ?? 'unknown'} (see /dashboard/queue and app.log)`);
+    else bad(`issue ${name}: e-mail status ${issue?.notification.status ?? 'unknown'} (see /app/queue and app.log)`);
   }
 
-  if (env.MAIL_TRANSPORT === 'log') {
+  if (env.MAIL_TRANSPORT === 'smtp' && env.E2E_MAILPIT_URL) {
+    let n = 0;
+    for (let i = 0; i < 15 && n < 2; i++) {
+      n = await mailpitCount(runId);
+      if (n < 2) await sleep(1000);
+    }
+    await sleep(3000); // a wrongly sent third mail (for the repeat) would arrive by now
+    n = await mailpitCount(runId);
+    if (n === 2) ok(`Mailpit: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
+    else bad(`Mailpit: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_MAILPIT_URL})`);
+  } else if (env.MAIL_TRANSPORT === 'log') {
     await sleep(3000); // a wrongly sent third mail (for the repeat) would be logged by now
     const n = loggedMails(runId);
     if (n === 2) ok(`app log: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
@@ -151,8 +172,8 @@ async function main(): Promise<void> {
     say(`MAIL_TRANSPORT=${env.MAIL_TRANSPORT}: check the inbox of ${env.E2E_NOTIFY_EMAIL} - 2 e-mails mentioning ${runId}`);
   }
 
-  say(`dashboard: ${baseUrl}/dashboard/projects/${project.slug}`);
-  if (a) say(`issue A:   ${baseUrl}/dashboard/issues/${a.issueId}`);
+  say(`app:       ${baseUrl}/app/projects/${project.slug}`);
+  if (a) say(`issue A:   ${baseUrl}/app/issues/${a.issueId}`);
   if (failures > 0) throw new Error(`${failures} check(s) failed`);
 }
 

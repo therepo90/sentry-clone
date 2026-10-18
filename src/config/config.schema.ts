@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { LOG_LEVELS } from '../logging/logger.models.ts';
 import { MAIL_HTTP_BODY_FORMATS, MAIL_TRANSPORTS } from '../notify/notify.models.ts';
@@ -100,6 +101,10 @@ export const envSchema = z
     SMTP_PASSWORD: z.string().default(''),
     SMTP_TIMEOUT_MS: positiveInt(15_000),
     MAIL_FROM: z.string().min(3).default('LightyErrors <errors@localhost>'),
+    MAIL_UI_URL: z.url().optional(),
+
+    WEB_DIST_DIR: z.string().min(1).default('web/dist'),
+    LANDING_DIST_DIR: z.string().min(1).default('landing/dist'),
   })
   .superRefine((env, ctx) => {
     if (env.INGEST_QUEUE === env.NOTIFY_QUEUE) {
@@ -213,6 +218,9 @@ export const envSchema = z
           timeoutMs: env.SMTP_TIMEOUT_MS,
           from: env.MAIL_FROM,
         },
+        uiUrl: env.MAIL_UI_URL ? noTrailingSlash(env.MAIL_UI_URL) : '',
       },
+      // relative to the working directory (repo root in dev, /app in the image)
+      sites: { webDir: resolve(env.WEB_DIST_DIR), landingDir: resolve(env.LANDING_DIST_DIR) },
     }),
   );

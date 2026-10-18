@@ -15,4 +15,4 @@ BODY=$(MSG="$MSG" node -e '
   }));')
 step "POST $API_URL/api/projects/$SLUG/events"
 curl -sS -X POST "$API_URL/api/projects/$SLUG/events" -H 'Content-Type: application/json' -H "X-Project-Key: $KEY" -d "$BODY" -w '\n    HTTP %{http_code}\n'
-info "the worker processes it asynchronously - see $API_URL/dashboard/projects/$SLUG"
+info "the worker processes it asynchronously - see $API_URL/app/projects/$SLUG"

@@ -30,7 +30,7 @@ export interface ApiSettings {
 }
 
 export interface DashboardSettings {
-  /** HTTP Basic auth for /dashboard. */
+  /** HTTP Basic auth for the app (/app). */
   user: string;
   password: string;
   pageSize: number;
@@ -74,7 +74,7 @@ export interface QueueSettings {
   databaseUrl: string;
   schema: string;
   pollingIntervalSec: number;
-  /** Finished jobs are kept in the pg-boss archive this many days (failed ones are visible in /dashboard/queue). */
+  /** Finished jobs are kept in the pg-boss archive this many days (failed ones are visible in the app under Maintenance > Queue). */
   archiveDays: number;
   ingest: QueueDefinition;
   notify: QueueDefinition;
@@ -107,6 +107,16 @@ export interface MailSettings {
   subjectPrefix: string;
   http: HttpMailSettings;
   smtp: SmtpSettings;
+  /** Optional link to a mail UI (Mailpit in dev), shown under Maintenance in the app. */
+  uiUrl: string;
+}
+
+/** Built front-ends served by the API. */
+export interface SitesSettings {
+  /** web/dist - the app at /app. */
+  webDir: string;
+  /** landing/dist - landing page and pricing at /. */
+  landingDir: string;
 }
 
 export interface AppConfig {
@@ -118,6 +128,7 @@ export interface AppConfig {
   couch: CouchSettings;
   queue: QueueSettings;
   mail: MailSettings;
+  sites: SitesSettings;
 }
 
 export interface ConfigIssue {
