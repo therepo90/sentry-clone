@@ -1,0 +1,88 @@
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { inject, injectable } from 'inversify';
+import type { Server } from 'node:http';
+import type { Startable } from '../app/app.models.ts';
+import type { AppConfig } from '../config/config.models.ts';
+import { TYPES } from '../di/types.ts';
+import type { Logger } from '../logging/logger.ts';
+import type { AdminController } from './admin.controller.ts';
+import type { Controller } from './api.models.ts';
+import type { DashboardController } from './dashboard.controller.ts';
+import type { HealthController } from './health.controller.ts';
+import { HttpError } from './http-error.ts';
+import type { IngestController } from './ingest.controller.ts';
+import type { MetricsController } from './metrics.controller.ts';
+import type { RequestLogger } from './request-logger.ts';
+
+/** Express app: mounts controllers, maps errors to JSON. */
+@injectable()
+export class ApiServer implements Startable {
+  private server: Server | null = null;
+  private readonly logger: Logger;
+
+  public constructor(
+    @inject(TYPES.Config) private readonly config: AppConfig,
+    @inject(TYPES.RequestLogger) private readonly requestLogger: RequestLogger,
+    @inject(TYPES.IngestController) private readonly ingest: IngestController,
+    @inject(TYPES.AdminController) private readonly admin: AdminController,
+    @inject(TYPES.DashboardController) private readonly dashboard: DashboardController,
+    @inject(TYPES.HealthController) private readonly health: HealthController,
+    @inject(TYPES.MetricsController) private readonly metrics: MetricsController,
+    @inject(TYPES.Logger) logger: Logger,
+  ) {
+    this.logger = logger.child({ component: 'api' });
+  }
+
+  public async start(): Promise<void> {
+    const app = this.createApp();
+    const port = this.config.api.port;
+    this.server = await new Promise<Server>((resolve, reject) => {
+      const server = app.listen(port, () => resolve(server));
+      server.once('error', (err: NodeJS.ErrnoException) =>
+        reject(err.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use (another instance or an old container?)`) : err),
+      );
+    });
+    this.logger.info('api listening', { port, dashboard: `${this.config.api.publicUrl}/dashboard` });
+  }
+
+  public async stop(): Promise<void> {
+    const server = this.server;
+    this.server = null;
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  private createApp(): Express {
+    const app = express();
+    app.disable('x-powered-by');
+    app.use(this.requestLogger.middleware());
+    app.use(express.json({ limit: this.config.api.bodyLimit }));
+    app.get('/', (_req, res) => res.redirect('/dashboard'));
+
+    // order matters: ingest (project key) before admin (API_SECRET), both under /api
+    const controllers: Controller[] = [this.health, this.metrics, this.ingest, this.admin, this.dashboard];
+    for (const c of controllers) app.use(c.basePath, c.router());
+
+    app.use((_req: Request, _res: Response, next: NextFunction) => next(new HttpError(404, 'Not found')));
+    // Express 5 forwards rejected async handlers here.
+    app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => this.handleError(err, res));
+    return app;
+  }
+
+  private handleError(err: unknown, res: Response): void {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message, ...(err.details ? { details: err.details } : {}) });
+      return;
+    }
+    const type = (err as { type?: string })?.type;
+    if (type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Malformed JSON body' });
+      return;
+    }
+    if (type === 'entity.too.large') {
+      res.status(413).json({ error: `Body larger than API_BODY_LIMIT (${this.config.api.bodyLimit})` });
+      return;
+    }
+    this.logger.error('unhandled api error', { err });
+    res.status(500).json({ error: 'Internal server error' });
+  }
+}

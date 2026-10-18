@@ -1,0 +1,61 @@
+import { inject, injectable } from 'inversify';
+import { timingSafeEqual } from 'node:crypto';
+import type { AppConfig } from '../config/config.models.ts';
+import { TYPES } from '../di/types.ts';
+import type { Logger } from '../logging/logger.ts';
+import type { ProjectRepository } from './project-repository.ts';
+import type { CachedProject, Project } from './projects.models.ts';
+
+/**
+ * Checks ingest keys. Projects are cached for PROJECT_CACHE_SEC so ingest does not hit CouchDB on every
+ * event, and a stale entry is used when CouchDB is unreachable, so known projects keep reporting
+ * (into the queue) during a CouchDB outage.
+ */
+@injectable()
+export class ProjectKeyVerifier {
+  private readonly cache = new Map<string, CachedProject>();
+  private readonly logger: Logger;
+
+  public constructor(
+    @inject(TYPES.Config) private readonly config: AppConfig,
+    @inject(TYPES.ProjectRepository) private readonly projects: ProjectRepository,
+    @inject(TYPES.Logger) logger: Logger,
+  ) {
+    this.logger = logger.child({ component: 'project-keys' });
+  }
+
+  /** True when the project exists and the key matches. Throws only when CouchDB is down and nothing is cached. */
+  public async verify(slug: string, key: string): Promise<boolean> {
+    const project = await this.lookup(slug);
+    return project !== null && ProjectKeyVerifier.sameSecret(project.key, key);
+  }
+
+  /**
+   * Store the current version after a change through the admin API (new key valid at once, old one
+   * rejected at once). Replacing instead of deleting keeps the stale fallback for CouchDB outages.
+   */
+  public remember(project: Project): void {
+    this.cache.set(project.slug, { project, fetchedAt: Date.now() });
+  }
+
+  private async lookup(slug: string): Promise<Project | null> {
+    const cached = this.cache.get(slug);
+    if (cached && Date.now() - cached.fetchedAt < this.config.api.projectCacheSec * 1000) return cached.project;
+    try {
+      const project = await this.projects.get(slug);
+      this.cache.set(slug, { project, fetchedAt: Date.now() });
+      return project;
+    } catch (err) {
+      if (!cached) throw err;
+      this.logger.warn('couchdb unavailable, using cached project', { slug, err });
+      return cached.project;
+    }
+  }
+
+  /** Constant-time comparison so a key cannot be guessed byte by byte from response timings. */
+  private static sameSecret(expected: string, given: string): boolean {
+    const a = Buffer.from(expected);
+    const b = Buffer.from(given);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+}

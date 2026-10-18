@@ -1,0 +1,167 @@
+/**
+ * Self test client (HTTP only, like a real application + an operator):
+ *  1. ensures project E2E_PROJECT exists (admin API) and gets its key
+ *  2. reports 4 events: A twice (different line numbers and ids in the message -> same issue),
+ *     A again with the same eventId (-> "duplicate"), B once (other code path -> new issue)
+ *  3. waits until the worker processed them: A = 2 events, B = 1, e-mails no longer pending
+ *  4. checks Mailpit received exactly 2 e-mails for this run (one per new issue, none for the repeat)
+ * Run: node --env-file-if-exists=.env --import tsx scripts/e2e.ts   (scripts/selftest.sh does it)
+ */
+import got, { type Got } from 'got';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+
+const env = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    API_URL: z.string().optional(),
+    API_SECRET: z.string().min(1),
+    E2E_PROJECT: z.string().default('selftest'),
+    E2E_NOTIFY_EMAIL: z.email().default('dev@example.com'),
+    E2E_TIMEOUT_SEC: z.coerce.number().int().positive().default(60),
+    E2E_MAILPIT_URL: z.string().default(''),
+  })
+  .parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v !== '')));
+
+const baseUrl = (env.API_URL ?? `http://localhost:${env.PORT}`).replace(/\/+$/, '');
+const api: Got = got.extend({ prefixUrl: baseUrl, throwHttpErrors: false, responseType: 'json', retry: { limit: 0 } });
+const admin = { authorization: `Bearer ${env.API_SECRET}` };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const say = (msg: string) => console.log(`    ${msg}`);
+const ok = (msg: string) => console.log(`  ✔ ${msg}`);
+let failures = 0;
+const bad = (msg: string) => {
+  failures++;
+  console.log(`  ✘ ${msg}`);
+};
+
+interface Project {
+  slug: string;
+  key: string;
+  notifyEmails: string[];
+}
+interface Issue {
+  issueId: string;
+  title: string;
+  count: number;
+  notification: { status: string; recipients: string[] };
+}
+
+async function ensureProject(): Promise<Project> {
+  const slug = env.E2E_PROJECT;
+  const found = await api.get<Project>(`api/projects/${slug}`, { headers: admin });
+  if (found.statusCode === 401) throw new Error('admin API answered 401 - API_SECRET in .env does not match the running app');
+  if (found.statusCode === 200) {
+    if (!found.body.notifyEmails.includes(env.E2E_NOTIFY_EMAIL)) {
+      const patched = await api.patch<Project>(`api/projects/${slug}`, { headers: admin, json: { notifyEmails: [env.E2E_NOTIFY_EMAIL] } });
+      if (patched.statusCode !== 200) throw new Error(`PATCH project: HTTP ${patched.statusCode}`);
+      return patched.body;
+    }
+    return found.body;
+  }
+  const created = await api.post<Project>('api/projects', {
+    headers: admin,
+    json: { slug, name: 'Self test', notifyEmails: [env.E2E_NOTIFY_EMAIL] },
+  });
+  if (created.statusCode !== 201) throw new Error(`POST /api/projects: HTTP ${created.statusCode} ${JSON.stringify(created.body)}`);
+  return created.body;
+}
+
+async function report(project: Project, body: object): Promise<{ status: number; result: { eventId?: string; status?: string } }> {
+  const res = await api.post<{ eventId?: string; status?: string }>(`api/projects/${project.slug}/events`, {
+    headers: { 'x-project-key': project.key },
+    json: body,
+  });
+  return { status: res.statusCode, result: res.body };
+}
+
+async function issues(project: Project): Promise<Issue[]> {
+  const res = await api.get<Issue[]>(`api/projects/${project.slug}/issues`, { headers: admin });
+  if (res.statusCode !== 200) throw new Error(`GET issues: HTTP ${res.statusCode}`);
+  return res.body;
+}
+
+async function mailCount(runId: string): Promise<number> {
+  const res = await got.get(`${env.E2E_MAILPIT_URL.replace(/\/+$/, '')}/api/v1/search`, {
+    searchParams: { query: runId },
+    responseType: 'json',
+    retry: { limit: 0 },
+  });
+  return (res.body as { messages_count?: number }).messages_count ?? 0;
+}
+
+async function main(): Promise<void> {
+  const health = await api.get('health');
+  if (health.statusCode !== 200) throw new Error(`app not healthy at ${baseUrl}/health: HTTP ${health.statusCode} ${JSON.stringify(health.body)}`);
+  ok(`app healthy at ${baseUrl}`);
+
+  const project = await ensureProject();
+  ok(`project "${project.slug}" ready, e-mails go to ${project.notifyEmails.join(', ')}`);
+
+  const runId = `run${Date.now().toString(36)}`;
+  // the run id is part of the function name so every run creates new issues
+  const stack = (fn: string, line: number) =>
+    `TypeError: boom\n    at ${fn}_${runId} (/app/dist/main.${randomUUID().slice(0, 8)}.js:${line}:13)\n    at handle (/app/router.js:${line + 3}:7)`;
+  const a1 = randomUUID();
+  const events = [
+    { label: 'A #1', body: { eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'queued' },
+    { label: 'A #2', body: { exception: { type: 'TypeError', value: `selftest A ${runId} order 202`, stacktrace: stack('checkout', 99) } }, expect: 'queued' },
+    { label: 'A #1 resent', body: { eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'duplicate' },
+    { label: 'B', body: { exception: { type: 'TypeError', value: `selftest B ${runId}`, stacktrace: stack('cart', 5) } }, expect: 'queued' },
+  ];
+  for (const e of events) {
+    const { status, result } = await report(project, e.body);
+    if (status === 202 && result.status === e.expect) ok(`${e.label}: 202 ${result.status}`);
+    else bad(`${e.label}: expected 202 ${e.expect}, got ${status} ${JSON.stringify(result)}`);
+  }
+  const rejected = await api.post(`api/projects/${project.slug}/events`, { headers: { 'x-project-key': 'wrong' }, json: { message: 'x' } });
+  if (rejected.statusCode === 401) ok('wrong project key: 401');
+  else bad(`wrong project key: expected 401, got ${rejected.statusCode}`);
+
+  say(`waiting for the workers (up to ${env.E2E_TIMEOUT_SEC}s)...`);
+  const deadline = Date.now() + env.E2E_TIMEOUT_SEC * 1000;
+  let a: Issue | undefined;
+  let b: Issue | undefined;
+  for (;;) {
+    const list = await issues(project);
+    a = list.find((i) => i.title.includes(`selftest A ${runId}`));
+    b = list.find((i) => i.title.includes(`selftest B ${runId}`));
+    const done = a?.count === 2 && b?.count === 1 && a.notification.status !== 'pending' && b.notification.status !== 'pending';
+    if (done || Date.now() > deadline) break;
+    await sleep(1000);
+  }
+  if (a?.count === 2) ok(`issue A: 2 events grouped (${a.issueId})`);
+  else bad(`issue A: expected 2 events, got ${a?.count ?? 'no issue'}`);
+  if (b?.count === 1) ok(`issue B: 1 event (${b.issueId})`);
+  else bad(`issue B: expected 1 event, got ${b?.count ?? 'no issue'}`);
+  for (const [name, issue] of [['A', a], ['B', b]] as const) {
+    if (issue?.notification.status === 'sent') ok(`issue ${name}: e-mail sent to ${issue.notification.recipients.join(', ')}`);
+    else bad(`issue ${name}: e-mail status ${issue?.notification.status ?? 'unknown'} (see /dashboard/queue and app.log)`);
+  }
+
+  if (env.E2E_MAILPIT_URL) {
+    let n = 0;
+    for (let i = 0; i < 15 && n < 2; i++) {
+      n = await mailCount(runId);
+      if (n < 2) await sleep(1000);
+    }
+    await sleep(3000); // a wrongly sent third mail (for the repeat) would arrive by now
+    n = await mailCount(runId);
+    if (n === 2) ok(`Mailpit: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
+    else bad(`Mailpit: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_MAILPIT_URL})`);
+  } else {
+    say('E2E_MAILPIT_URL empty - e-mail count not checked');
+  }
+
+  say(`dashboard: ${baseUrl}/dashboard/projects/${project.slug}`);
+  if (a) say(`issue A:   ${baseUrl}/dashboard/issues/${a.issueId}`);
+  if (failures > 0) throw new Error(`${failures} check(s) failed`);
+}
+
+main().then(
+  () => process.exit(0),
+  (err: unknown) => {
+    console.log(`  ✘ ${(err as Error).message ?? err}`);
+    process.exit(1);
+  },
+);

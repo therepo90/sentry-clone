@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.git
+.idea
+.vscode
+*.log
+_to_delete
+.app.pid
+caprover.env
+docs

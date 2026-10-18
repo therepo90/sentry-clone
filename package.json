@@ -1,0 +1,46 @@
+{
+  "name": "sentry-clone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lightweight self-hosted error tracker: HTTP ingest -> pg-boss queue -> CouchDB, grouping into issues, e-mail on new issues, dashboard. Multi-project.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "server": "node --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev": "node --watch-path=src --env-file-if-exists=.env --import tsx src/index.ts",
+    "start": "node dist/src/index.js",
+    "deps:up": "bash scripts/deps.sh",
+    "deps:down": "bash scripts/deps.sh down",
+    "app": "bash scripts/app.sh",
+    "app:bg": "bash scripts/app.sh --bg",
+    "app:stop": "bash scripts/app.sh stop",
+    "app:dev": "bash scripts/app.sh dev",
+    "report": "bash scripts/report.sh",
+    "selftest": "bash selftest.sh",
+    "deploy": "npm run typecheck && caprover deploy -a sentry-clone -b main -n captain-01 -p $CAPROVER_PW"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "got": "^14.4.7",
+    "inversify": "^7.0.0",
+    "nodemailer": "^7.0.0",
+    "pg": "^8.16.0",
+    "pg-boss": "^10.3.2",
+    "reflect-metadata": "^0.2.2",
+    "uuid": "^11.1.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^26.2.0",
+    "@types/nodemailer": "^6.4.17 || ^7.0.0",
+    "@types/pg": "^8.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.3"
+  }
+}
