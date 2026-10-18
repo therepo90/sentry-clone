@@ -1,0 +1,13 @@
+{
+  "name": "lighty-errors-example-external",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Uses the PUBLISHED lighty-errors-client from npm, like any app outside this repo would. Run: ./scripts/example-external.sh",
+  "type": "module",
+  "scripts": {
+    "start": "node app.mjs"
+  },
+  "dependencies": {
+    "lighty-errors-client": "^0.1.0"
+  }
+}

@@ -69,6 +69,9 @@ The DSN is on the project page of the app ("Connect an app") and in the admin AP
 `Lighty.captureException(err, { request, tags, user })` - run `./scripts/example.sh` and open the issues to see the
 stack traces.
 Details (batching, retries, process hooks, options): [client/README.md](client/README.md).
+[examples/external](examples/external) uses the published npm package (plain Node, `import { Lighty } from
+'lighty-errors-client'`): `./scripts/example-external.sh`, or against a deployed server
+`LIGHTY_URL=https://... ./scripts/example-external.sh`.
 Create a project in the app (**New project**), or with the admin API:
 
 ```bash

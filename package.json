@@ -28,6 +28,7 @@
     "app:dev": "bash scripts/app.sh dev",
     "report": "bash scripts/report.sh",
     "example": "bash scripts/example.sh",
+    "example:external": "bash scripts/example-external.sh",
     "selftest": "bash selftest.sh",
     "client:build": "tsc -p client/tsconfig.json",
     "deploy": "npm run typecheck && caprover deploy -a lighty-errors -b main -n captain-01 -p $CAPROVER_PW"

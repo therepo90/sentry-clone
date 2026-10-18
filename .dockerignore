@@ -16,3 +16,4 @@ landing/dist
 landing/.astro
 client/node_modules
 client/dist
+examples
