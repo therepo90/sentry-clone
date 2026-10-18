@@ -7,6 +7,54 @@ export const LEVELS: readonly Level[] = ['fatal', 'error', 'warning', 'info', 'd
 
 export type IssueSort = 'last' | 'first' | 'events';
 
+export type IssueStatus = 'unresolved' | 'resolved';
+export type IssueStatusFilter = IssueStatus | 'all';
+
+/** The SMTP server as the API shows it: the password replaced by passwordSet. */
+export interface SmtpView {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  from: string;
+  passwordSet: boolean;
+}
+
+/** The SMTP server as the app sends it: an empty password keeps the stored one; an empty host = the server's own delivery. */
+export interface SmtpInput {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  from: string;
+  password?: string;
+}
+
+/** Settings > E-mail: the one place for alert recipients (all projects) and the SMTP server. */
+export interface MailSettings {
+  recipients: string[];
+  smtp: SmtpView;
+  subjectPrefix: string;
+  /** smtp = the SMTP server above; server = the server's own delivery (set up in its configuration). */
+  delivery: 'smtp' | 'server';
+  /** env = never saved in the app, the server's configuration is used. */
+  source: 'app' | 'env';
+  updatedAt: string | null;
+}
+
+export interface MailSettingsInput {
+  recipients: string[];
+  smtp: SmtpInput;
+  subjectPrefix: string;
+}
+
+export interface MailTestResult {
+  ok: boolean;
+  to: string;
+  messageId: string;
+  error: string | null;
+}
+
 export interface NavProject {
   slug: string;
   name: string;
@@ -14,6 +62,9 @@ export interface NavProject {
 }
 
 export interface Session {
+  /** false = the app has no login (APP_LOGIN off): no "Log out". */
+  loginRequired: boolean;
+  user: string;
   generatedAt: string;
   refreshSec: number;
   couchUrl: string;
@@ -29,9 +80,13 @@ export interface Project {
   slug: string;
   name: string;
   key: string;
-  notifyEmails: string[];
+  dsn: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectUpdate {
+  name: string;
 }
 
 export interface ProjectTotals {
@@ -58,6 +113,7 @@ export interface Notification {
   deliveredTo: string[];
   rejected: string[];
   reason: string | null;
+  round: number;
 }
 
 export interface Issue {
@@ -70,6 +126,9 @@ export interface Issue {
   firstEventId: string;
   createdAt: string;
   notification: Notification;
+  status: IssueStatus;
+  resolvedAt: string | null;
+  regressions: number;
 }
 
 export interface IssueStats {
@@ -87,13 +146,13 @@ export interface IssueRow {
 export interface IssueQuery {
   q: string;
   level: Level | '';
+  status: IssueStatusFilter;
   sort: IssueSort;
   page: number;
 }
 
 export interface ProjectPage {
   project: Project;
-  dsn: string;
   rows: IssueRow[];
   total: number;
   matching: number;
@@ -101,6 +160,7 @@ export interface ProjectPage {
   pages: number;
   query: IssueQuery;
   levelCounts: Partial<Record<Level, number>>;
+  statusCounts: Record<IssueStatus, number>;
 }
 
 export interface StackFrame {
@@ -128,8 +188,20 @@ export interface ErrorEvent {
   serverName: string;
   tags: Record<string, string>;
   user: Record<string, string>;
+  /** What the event is about (client extra / setContext): shown as "Context". */
   extra: Record<string, unknown>;
   request: { method: string; url: string } | null;
+  /** The app's log before the event, oldest first (console.* / Lighty.addLog). */
+  logs: LogEntry[];
+}
+
+export type LogLevel = 'debug' | 'log' | 'info' | 'warning' | 'error';
+
+export interface LogEntry {
+  timestamp: string;
+  level: LogLevel;
+  message: string;
+  data?: Record<string, unknown>;
 }
 
 export interface TagSummary {
@@ -164,11 +236,26 @@ export interface QueuePage {
   }[];
 }
 
+export interface NewProject {
+  slug: string;
+  name: string;
+}
+
 /** The data layer the pages use: the real API or the mock (npm run dev:mock). */
 export interface Api {
+  login(user: string, password: string): Promise<void>;
+  logout(): Promise<void>;
   session(): Promise<Session>;
   overview(): Promise<Overview>;
+  createProject(input: NewProject): Promise<Project>;
+  getProject(slug: string): Promise<Project>;
+  updateProject(slug: string, update: ProjectUpdate): Promise<Project>;
+  rotateKey(slug: string): Promise<Project>;
   project(slug: string, search: string): Promise<ProjectPage>;
   issue(issueId: string, eventId: string | null): Promise<IssuePage>;
+  setIssueStatus(issueId: string, status: IssueStatus): Promise<IssuePage>;
+  mailSettings(): Promise<MailSettings>;
+  saveMailSettings(input: MailSettingsInput): Promise<MailSettings>;
+  testMail(to: string): Promise<MailTestResult>;
   queue(): Promise<QueuePage>;
 }

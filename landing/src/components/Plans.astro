@@ -1,5 +1,5 @@
 ---
-/** The three plans; used on the landing page (compact) and the pricing page. */
+/** The two plans (Free, Pro); used on the landing page (compact) and the pricing page. */
 interface Props {
   compact?: boolean;
 }
@@ -23,21 +23,10 @@ const plans = [
     period: 'per month',
     events: '100,000 events / month',
     blurb: 'For teams with real traffic who want alerts they can trust.',
-    features: ['Everything in Free', '20x the event volume', 'E-mail over SMTP or your HTTP mail API', 'Several recipients per project', 'Priority support'],
+    features: ['Everything in Free', '20x the event volume', 'Error context and app logs', 'E-mail over your own SMTP server', 'Priority support'],
     cta: 'Go Pro',
     href: '/app/',
     featured: true,
-  },
-  {
-    name: 'Self-hosted',
-    price: '$0',
-    period: 'on your server',
-    events: 'No event limit',
-    blurb: 'Run it yourself: one container, Postgres and CouchDB. Your server is the limit.',
-    features: ['All features', 'Deploy to Caprover in minutes', 'Your data never leaves your server', 'Postgres + CouchDB you own'],
-    cta: 'Read the setup',
-    href: '/#integrations',
-    featured: false,
   },
 ];
 ---
@@ -72,7 +61,9 @@ const plans = [
 
   .plans {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
+    max-width: 820px;
+    margin: 0 auto;
     gap: 18px;
     align-items: stretch;
 

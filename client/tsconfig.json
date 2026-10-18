@@ -13,9 +13,11 @@
     "noImplicitOverride": true,
     "skipLibCheck": true,
     "declaration": true,
-    "sourceMap": true,
+    "sourceMap": false,
+    "removeComments": false,
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["example", "dist"]
 }

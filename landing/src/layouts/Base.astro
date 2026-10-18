@@ -7,9 +7,28 @@ interface Props {
   description: string;
   /** dark = the header sits on the dark hero */
   dark?: boolean;
+  /** schema.org data for this page (JSON-LD), next to the site-wide Organization / WebSite. */
+  jsonLd?: Record<string, unknown>[];
 }
-const { title, description, dark = false } = Astro.props;
+const { title, description, dark = false, jsonLd = [] } = Astro.props;
 const path = Astro.url.pathname;
+// Astro.site is a placeholder replaced with PUBLIC_URL by the API at serve time
+const site = Astro.site!;
+const canonical = new URL(path, site).href;
+const ogImage = new URL('/og.png', site).href;
+const AUTHOR = { name: 'RepoGamesStudio', url: 'https://therepo90.github.io/' };
+const graph = [
+  { '@context': 'https://schema.org', '@type': 'Organization', name: AUTHOR.name, url: AUTHOR.url },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: 'LightyErrors',
+    url: new URL('/', site).href,
+    description: 'Lightweight, self-hosted error tracking with a Sentry-like client.',
+    publisher: { '@type': 'Organization', name: AUTHOR.name, url: AUTHOR.url },
+  },
+  ...jsonLd,
+];
 ---
 
 <!doctype html>
@@ -19,7 +38,28 @@ const path = Astro.url.pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="author" content={AUTHOR.name} />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#0e1322" />
+    <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/torch.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LightyErrors" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="LightyErrors - error tracking that fits on one small server" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <script type="application/ld+json" set:html={JSON.stringify(graph)} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,7 +70,7 @@ const path = Astro.url.pathname;
   <body class:list={{ dark }}>
     <header class="site-head">
       <div class="container bar">
-        <a class="brand" href="/"><Torch size={30} /><span>LightyErrors</span></a>
+        <a class="brand" href="/" aria-label="LightyErrors home"><Torch size={30} /><span>LightyErrors</span></a>
         <nav aria-label="Main">
           <a href="/#features">Features</a>
           <a href="/#integrations">Integrations</a>
@@ -49,6 +89,9 @@ const path = Astro.url.pathname;
           <a href="/app/">App</a>
           <a href="/health">Status</a>
         </nav>
+        <p class="author">
+          © {new Date().getFullYear()} LightyErrors · Made by <a href={AUTHOR.url} rel="author noopener" target="_blank">{AUTHOR.name}</a>
+        </p>
       </div>
     </footer>
   </body>
@@ -157,6 +200,20 @@ const path = Astro.url.pathname;
 
     nav a {
       color: $ink-2;
+    }
+
+    .author {
+      flex-basis: 100%;
+      margin: 4px 0 0;
+      padding-top: 18px;
+      border-top: 1px solid $line;
+      font-size: 14px;
+      color: $muted;
+
+      a {
+        color: $ink;
+        font-weight: 600;
+      }
     }
   }
 </style>

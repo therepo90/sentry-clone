@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Session } from '../lib/api.models.ts';
-  import { isMock } from '../lib/api.ts';
+  import { api, isMock } from '../lib/api.ts';
   import { href, link, router } from '../lib/router.svelte.ts';
   import ProjectMark from './ProjectMark.svelte';
   import Torch from './Torch.svelte';
@@ -51,6 +51,10 @@
     {/each}
   </nav>
 
+  <nav aria-label="Configuration" class="config">
+    <a class="item" class:on={route.name === 'settings'} href={href('/settings')} use:link><span class="label">Settings</span></a>
+  </nav>
+
   <details class="maintenance" open={maintenanceOpen} ontoggle={toggle}>
     <summary>Maintenance</summary>
     <nav aria-label="Maintenance">
@@ -61,6 +65,13 @@
       <a class="item" href="/metrics" target="_blank"><span class="label">Metrics</span></a>
     </nav>
   </details>
+
+  {#if session?.loginRequired}
+    <div class="me">
+      <span>{session.user}</span>
+      <button type="button" class="logout" onclick={() => void api.logout()}>Log out</button>
+    </div>
+  {/if}
 </aside>
 
 <style lang="scss">
@@ -182,6 +193,35 @@
     padding: 6px 10px;
     font-size: 13px;
     color: var(--muted);
+  }
+
+  .config {
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+
+  .me {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 10px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .logout {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: 500 13px var(--sans);
+    color: var(--cobalt);
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
 
   .maintenance {

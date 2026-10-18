@@ -51,6 +51,8 @@ export const envSchema = z
     DASHBOARD_USER: z.string().min(1).default('admin'),
     // empty = use API_SECRET as the dashboard password
     DASHBOARD_PASSWORD: z.string().default(''),
+    APP_LOGIN: flag(false),
+    SESSION_TTL_HOURS: positiveInt(168),
     DASHBOARD_PAGE_SIZE: positiveInt(100),
     DASHBOARD_EVENTS_PER_ISSUE: positiveInt(20),
     DASHBOARD_REFRESH_SEC: int(0),
@@ -89,13 +91,19 @@ export const envSchema = z
 
     MAIL_TRANSPORT: z.enum(MAIL_TRANSPORTS).default('log'),
     MAIL_SUBJECT_PREFIX: z.string().default(''),
+    // comma-separated: who gets alerts until the e-mail settings are saved in the app
+    MAIL_TO: z
+      .string()
+      .default('')
+      .transform((s) => [...new Set(s.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean))])
+      .pipe(z.array(z.email())),
     MAIL_HTTP_URL: z.url().optional(),
     MAIL_HTTP_PASSWORD: z.string().default(''),
     MAIL_HTTP_TIMEOUT_MS: positiveInt(15_000),
     MAIL_HTTP_BODY: z.enum(MAIL_HTTP_BODY_FORMATS).default('html'),
 
     SMTP_HOST: z.string().min(1).default('localhost'),
-    SMTP_PORT: positiveInt(587),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
     SMTP_SECURE: flag(false),
     SMTP_USER: z.string().default(''),
     SMTP_PASSWORD: z.string().default(''),
@@ -118,21 +126,18 @@ export const envSchema = z
       ctx.addIssue({ code: 'custom', path: ['INGEST_EXPIRE_SEC'], message: 'must be >= 4 * COUCHDB_TIMEOUT_MS / 1000' });
     }
     // A notify attempt may use 80% of NOTIFY_EXPIRE_SEC: 3 reads + at least one recipient (send + 2 writes).
-    const maxSendMs =
-      env.MAIL_TRANSPORT === 'http' ? env.MAIL_HTTP_TIMEOUT_MS : env.MAIL_TRANSPORT === 'smtp' ? 3 * env.SMTP_TIMEOUT_MS : 0;
+    // The transport can be changed in the app at runtime, so the slowest one (SMTP: 3 timeouts) counts.
+    const maxSendMs = Math.max(env.MAIL_HTTP_TIMEOUT_MS, 3 * env.SMTP_TIMEOUT_MS);
     const needMs = 3 * env.COUCHDB_TIMEOUT_MS + maxSendMs + 2 * env.COUCHDB_TIMEOUT_MS;
     if (env.NOTIFY_EXPIRE_SEC * 1000 * 0.8 < needMs) {
       ctx.addIssue({
         code: 'custom',
         path: ['NOTIFY_EXPIRE_SEC'],
-        message: `must be >= ${Math.ceil(needMs / 800)} for MAIL_TRANSPORT=${env.MAIL_TRANSPORT} (5 CouchDB timeouts + one send, 80% budget)`,
+        message: `must be >= ${Math.ceil(needMs / 800)} (5 CouchDB timeouts + the slowest send, 80% budget)`,
       });
     }
     if (env.MAIL_TRANSPORT === 'http' && !env.MAIL_HTTP_URL) {
       ctx.addIssue({ code: 'custom', path: ['MAIL_HTTP_URL'], message: 'required for MAIL_TRANSPORT=http' });
-    }
-    if (env.MAIL_TRANSPORT === 'http' && !env.MAIL_HTTP_PASSWORD) {
-      ctx.addIssue({ code: 'custom', path: ['MAIL_HTTP_PASSWORD'], message: 'required for MAIL_TRANSPORT=http (sent as "pw")' });
     }
     if (env.SMTP_USER && !env.SMTP_PASSWORD) {
       ctx.addIssue({ code: 'custom', path: ['SMTP_PASSWORD'], message: 'required when SMTP_USER is set' });
@@ -159,6 +164,8 @@ export const envSchema = z
       dashboard: {
         user: env.DASHBOARD_USER,
         password: env.DASHBOARD_PASSWORD || env.API_SECRET,
+        loginRequired: env.APP_LOGIN,
+        sessionTtlHours: env.SESSION_TTL_HOURS,
         pageSize: env.DASHBOARD_PAGE_SIZE,
         eventsPerIssue: env.DASHBOARD_EVENTS_PER_ISSUE,
         refreshSec: env.DASHBOARD_REFRESH_SEC,
@@ -201,23 +208,22 @@ export const envSchema = z
         },
       },
       mail: {
-        transport: env.MAIL_TRANSPORT,
+        defaults: {
+          transport: env.MAIL_TRANSPORT,
+          http: { url: env.MAIL_HTTP_URL ?? '', password: env.MAIL_HTTP_PASSWORD, bodyFormat: env.MAIL_HTTP_BODY },
+          smtp: {
+            host: env.SMTP_HOST,
+            port: env.SMTP_PORT,
+            secure: env.SMTP_SECURE,
+            user: env.SMTP_USER,
+            password: env.SMTP_PASSWORD,
+            from: env.MAIL_FROM,
+          },
+        },
         subjectPrefix: env.MAIL_SUBJECT_PREFIX,
-        http: {
-          url: env.MAIL_HTTP_URL ?? '',
-          password: env.MAIL_HTTP_PASSWORD,
-          timeoutMs: env.MAIL_HTTP_TIMEOUT_MS,
-          bodyFormat: env.MAIL_HTTP_BODY,
-        },
-        smtp: {
-          host: env.SMTP_HOST,
-          port: env.SMTP_PORT,
-          secure: env.SMTP_SECURE,
-          user: env.SMTP_USER,
-          password: env.SMTP_PASSWORD,
-          timeoutMs: env.SMTP_TIMEOUT_MS,
-          from: env.MAIL_FROM,
-        },
+        recipients: env.MAIL_TO,
+        httpTimeoutMs: env.MAIL_HTTP_TIMEOUT_MS,
+        smtpTimeoutMs: env.SMTP_TIMEOUT_MS,
         uiUrl: env.MAIL_UI_URL ? noTrailingSlash(env.MAIL_UI_URL) : '',
       },
       // relative to the working directory (repo root in dev, /app in the image)

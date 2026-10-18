@@ -1,6 +1,6 @@
 # 0002. Asynchronous ingest via pg-boss, CouchDB storage, grouping and one e-mail per issue
 
-- Status: Accepted, amended by 0004
+- Status: Accepted, amended by 0004, 0006
 - Date: 2026-10-18
 - Commit: this commit
 

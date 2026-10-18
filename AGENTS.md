@@ -78,9 +78,11 @@ Part 2 is specific to **LightyErrors** (repo folder `sentry-clone`).
 A lightweight, self-hosted error tracker in the spirit of Sentry — deliberately small. Applications (one **project**
 each) report errors over HTTP, usually through the **client library** in `client/` (Sentry-like API). The API only
 validates and enqueues (**pg-boss**); a worker groups events into **issues** by fingerprint and stores everything in
-**CouchDB**; the first event of a new issue triggers **one e-mail per recipient** (HTTP mail service, SMTP, or log),
-repeats are only counted. The **app** (`web/`, Svelte 5 + SCSS, at `/app`) shows projects, issues, events and the
-queues from JSON under `/app/api`; the **landing page + pricing** (`landing/`, Astro + SCSS) is served at `/`.
+**CouchDB**; the first event of a new issue triggers **one e-mail per alert recipient** (one global list, Settings),
+repeats are only counted. Issues can be **resolved**; one that comes back reopens and mails once more. The **app**
+(`web/`, Svelte 5 + SCSS, at `/app`, open by default; `APP_LOGIN=true` adds a login form + session cookie) shows projects, issues, events and the queues from
+JSON under `/app/api`, creates projects and edits Settings: alert recipients and an optional SMTP server (the HTTP mail
+service and "log" exist only in `.env`). Events carry the client's context (`extra`) and log lines (`logs`). The **landing page + pricing** (`landing/`, Astro + SCSS) is at `/`.
 One process serves all of it, deployed with **Caprover** (Dockerfile + captain-definition).
 
 ```
@@ -91,7 +93,7 @@ app + client/ ── POST /api/projects/:slug/events[/batch] (X-Project-Key) ─
                                                                ◀── event (create-only) ─┤
                               pg-boss "notify" (job id = uuidv5(issueId)) ◀── if pending ┘
                                    └──▶ NotificationProcessor ──▶ Mailer (http | smtp | log), per recipient, progress on the issue
-operator ── /api/projects* (Bearer API_SECRET) · /app + /app/api/* (Basic auth, Svelte app) · / (landing, Astro) · /health · /metrics
+operator ── /api/* admin (Bearer API_SECRET) · /app (Svelte) + /app/api/* (session cookie or Basic) · / (landing) · /health · /metrics
 ```
 
 Decisions and reasons: `docs/adr/` — read the index before larger changes.
@@ -137,23 +139,28 @@ src/
   config/                      config.models.ts (AppConfig), config.schema.ts (zod), config-loader.ts
   logging/ retry/              Logger (JSON lines), RetryPolicy
   storage/                     CouchClient (create-only / optimistic update / views), LightyDesign (views)
-  projects/                    ProjectRepository, ProjectKeyVerifier (cache + stale fallback), ProjectInputValidator, Dsn
-  issues/                      Fingerprinter, IssueRepository (stats, daily counts, notification), EventRepository
+  projects/                    ProjectRepository, ProjectService (create/update/rotate, views without secrets),
+                               ProjectKeyVerifier (cache + stale fallback), ProjectInputValidator, Dsn
+  issues/                      Fingerprinter, IssueRepository (stats, daily counts, notification rounds, resolve/reopen),
+                               EventRepository
   ingest/                      EventValidator (zod, truncation), IngestProcessor
-  notify/                      MailerFactory -> HttpMailer | SmtpMailer | LogMailer, IssueMailComposer,
-                               NotificationProcessor (per recipient, time budget), QueueWorkers
+  notify/                      MailSettingsService (project override > settings:mail in CouchDB > .env), MailerPool ->
+                               HttpMailer | SmtpMailer | LogMailer, MailProfiles (mask/merge/check), MailInputValidator,
+                               IssueMailComposer, NotificationProcessor (per recipient, rounds, time budget), QueueWorkers
   queue/                       QueueService (pg-boss wrapper, queue stats for the dashboard)
   dashboard/                   DashboardService (JSON for the app), dashboard.models.ts (mirrored in web/), StackParser
-  api/                         ApiServer, IngestController (+batch, CORS), AdminController, AppApiController (/app/api),
-                               StaticSitesController (/app SPA + landing), Health/Metrics, AuthGuard
-web/                           the app: Svelte 5 + Vite + SCSS. src/lib (api.models.ts, http-api, mock-api, router.svelte.ts,
-                               format), src/components (Sidebar with "Maintenance", Torch logo, BarChart, StackTrace...),
-                               src/pages (Overview, Project, Issue, Queue), src/styles/_tokens.scss, app.scss
+  api/                         ApiServer, IngestController (+batch, CORS), AdminController, AppApiController (/app/api:
+                               login, projects, settings, resolve), StaticSitesController (/app SPA + landing),
+                               Health/Metrics, AuthGuard (Bearer, session cookie, Basic)
+web/                           the app: Svelte 5 + Vite + SCSS. src/lib (api.models.ts, http-api, mock-api, auth, router,
+                               forms, format), src/components (Sidebar, LoginPage, NewProjectDialog, SmtpForm,
+                               TestMail, StackTrace, BarChart, Torch...), src/pages (Overview, Project, ProjectSettings,
+                               Issue, Settings, Queue), src/styles/_tokens.scss, app.scss
 landing/                       Astro + SCSS: src/pages/index.astro, pricing.astro, components (Plans, AppPreview, Torch)
-client/                        lighty-errors-client: src/ (LightyClient, HttpTransport, parseDsn, index = Sentry-like API),
-                               example/example.ts, example/demo-api.ts (HTTP API using captureException), README.md
+client/                        lighty-errors-client (published to npm, docs/publish-client.md): src/ (LightyClient,
+                               HttpTransport, parseDsn, index = Sentry-like API), example/, README.md, LICENSE
 scripts/                       lib.sh, deps.sh, app.sh, report.sh, example.sh, e2e.ts (self test client)
-Dockerfile, captain-definition Caprover deploy · docker-compose.yml dev deps (+ app profile)
+Dockerfile, captain-definition Caprover deploy (docs/deploy-caprover.md, caprover.env.example) · docker-compose.yml
 docs/adr/                      architecture decision records
 ```
 
@@ -163,14 +170,20 @@ docs/adr/                      architecture decision records
 |---|---|---|---|
 | `POST` | `/api/projects/:slug/events` | `X-Project-Key` (or `Bearer <key>`) | one event → `202 { eventId, status: queued\|duplicate }`; 400, 401, 413, 503 = retry |
 | `POST` | `/api/projects/:slug/events/batch` | `X-Project-Key` | `{ events: [...] }` (≤ `INGEST_MAX_BATCH`) → `202 { accepted, invalid, results: [{ index, status, eventId?, errors? }] }` |
-| `POST` | `/api/projects` | Bearer `API_SECRET` | `{ slug, name?, notifyEmails? }` → `201` project incl. `key` and `dsn`; 409 exists |
+| `POST` | `/api/projects` | Bearer `API_SECRET` | `{ slug, name? }` → `201` project incl. `key` and `dsn`; 409 exists |
 | `GET` | `/api/projects`, `/api/projects/:slug` | Bearer | incl. `dsn` |
-| `PATCH` | `/api/projects/:slug` | Bearer | `{ name?, notifyEmails? }` |
+| `PATCH` | `/api/projects/:slug` | Bearer | `{ name }` |
+| `GET`/`PUT` | `/api/settings/mail` | Bearer | the same as Settings in the app (for scripts, e.g. e2e) |
 | `POST` | `/api/projects/:slug/rotate-key` | Bearer | new key, old one rejected at once |
 | `GET` | `/api/projects/:slug/issues` | Bearer | issues with `count`, `firstSeen`, `lastSeen`, `notification` |
 | `GET` | `/api/issues/:id` | Bearer | issue + latest events |
-| `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&sort=last\|first\|events&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | Basic | JSON for the app |
-| `GET` | `/app/*` | Basic | the app (web/dist, index.html for client routes); `/dashboard*` redirects here |
+| `POST` | `/api/issues/:id/resolve`, `/api/issues/:id/reopen` | Bearer | mark done / not done (no e-mail) |
+| `POST` | `/app/api/login`, `/app/api/logout` | open | `{ user, password }` → session cookie (HttpOnly, SameSite=Lax) |
+| `POST`/`PATCH` | `/app/api/projects[/:slug]`, `/app/api/projects/:slug/rotate-key` | session | the app's project actions (JSON only, 415 otherwise) |
+| `GET`/`PUT` | `/app/api/settings/mail`, `POST /app/api/settings/mail/test` | session | `{ recipients, smtp, subjectPrefix }` (view adds `delivery: smtp\|server`, `smtp.passwordSet`); test → `{ ok, error }` |
+| `POST` | `/app/api/issues/:id/resolve`, `/app/api/issues/:id/reopen` | session | |
+| `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&status=unresolved\|resolved\|all&sort=&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | session | JSON for the app |
+| `GET` | `/app/*` | open | the app shell (web/dist, index.html for client routes; no data); `/dashboard*` redirects here |
 | `GET` | `/`, `/pricing/` | open | landing page (landing/dist) |
 | `GET` | `/health`, `/metrics` | open | Postgres + CouchDB; memory + jobs per queue/state |
 
@@ -186,9 +199,12 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
    deterministic ids (`issue:<sha256(slug+fingerprint)>`, `event:<eventId>`); the eventId is the ingest job id and
    `uuidv5(issueId)` the notify job id, so pg-boss holds at most one of each. A batch is enqueued event by event; a
    resent batch only produces `duplicate`s.
-3. **One e-mail per issue and recipient.** Mail only while `issue.notification.status === 'pending'`; each delivery
-   (or permanent rejection) is recorded on the issue before the next recipient, so a retry continues where it stopped.
-   After `sent`/`failed`/`skipped` an issue never queues another notify job; repeats never send mail. A notify attempt
+3. **One e-mail per issue round and recipient.** Mail only while `issue.notification.status === 'pending'` for the
+   job's round; each delivery (or permanent rejection) is recorded on the issue before the next recipient, so a retry
+   continues where it stopped. After `sent`/`failed`/`skipped` the round never queues another notify job; repeats
+   never send mail. **Resolve/reopen**: resolving by hand sends nothing; an event *received after* `resolvedAt`
+   reopens the issue once (`reopenIfResolvedBefore`) and starts round n+1 (job id `uuidv5(issueId:n)`), which mails
+   "Issue is back" once. Events received before the resolve (retried jobs, queue lag) never reopen it. A notify attempt
    uses at most 80 % of `NOTIFY_EXPIRE_SEC` (zod-checked against the timeouts), so pg-boss never runs it twice at once.
    Mailers throw `MailRejectedError` for permanent failures (HTTP 4xx except 408/425/429, SMTP 5xx), anything else is retried.
 4. **Counts come from CouchDB views over events** (`issue_stats`, `issue_days`, `project_days`), never from counter
@@ -197,9 +213,12 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
 6. **Multi-project:** every document carries `projectSlug`; the issue id hashes the slug. Project keys are compared in
    constant time; unknown project and wrong key look the same (401).
 7. **Expiry > work** for ingest (`INGEST_EXPIRE_SEC` ≥ 4 CouchDB timeouts, zod-enforced).
-8. Admin API needs `API_SECRET`; the app and `/app/api` are behind Basic auth (stack traces, keys); `/health`,
-   `/metrics` and the landing page stay open and expose no data. The app renders data only through Svelte's escaping
-   (never `{@html}` with event data).
+8. Admin API needs `API_SECRET`. `/app/api` is open unless `APP_LOGIN=true` (default false - the owner wants no login;
+   the app must then sit on a private network or behind a proxy). With `APP_LOGIN=true` it needs the session cookie
+   (HMAC of the expiry, key derived from the credentials) or Basic auth, answers 401 without `WWW-Authenticate` (the app shows its login form - browser Basic
+   prompts lost their credentials whenever another path answered 401). It always accepts writes only as JSON. The app
+   never links to Bearer-protected `/api/*`. `/health`, `/metrics`, the landing page and the app shell expose no data.
+   The app renders data only through Svelte's escaping (never `{@html}` with event data).
 9. Fingerprint = client `fingerprint`, else exception type + top `FINGERPRINT_FRAMES` frames without line/column numbers,
    query strings and hashes, else type + message with numbers/ids replaced. Changing it regroups future events (ADR).
 10. **client/**: no runtime dependencies, never throws into the host app, never blocks it (timer `unref`), keeps events
@@ -211,6 +230,17 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
     implement the same `Api` interface so `npm run dev:web:mock` keeps working.
 12. **One build**: `npm run build` builds web/, landing/ and the API; the image serves web/dist and landing/dist
     (`WEB_DIST_DIR`, `LANDING_DIST_DIR`). Missing builds answer with a hint, the API keeps working.
+13. **E-mail settings live in one place** (`settings:mail`, Settings in the app; until saved `.env`): the alert
+    recipients for every project and an optional SMTP server. Projects have no recipients or delivery of their own
+    (old `notifyEmails`/`mail` fields are dropped on the next write). Delivery = that SMTP server when it has a host,
+    else the server's own profile from `.env` (`MAIL_TRANSPORT` smtp/http/log - HTTP and log are never offered in the
+    app). Timeouts always from `.env` (they bound NOTIFY_EXPIRE_SEC). The SMTP password is never sent back
+    (`passwordSet`), an empty one keeps the stored one; incomplete SMTP settings are rejected with field paths
+    (`MailProfiles.smtpProblems`). `pw` of the HTTP service is only the optional `MAIL_HTTP_PASSWORD`.
+14. **Events carry context and log**: `extra` (any JSON, shown as "Context") and `logs` (newest 200 lines kept,
+    message ≤ 2000 chars, unknown levels → `log`, bad times normalized - never reject an event for its log). The
+    client caps them (`maxLogs` 100, ~32 KB) and never records its own `[lighty]` console lines. The issue page's
+    recent-events list omits logs.
 
 ## Checks specific to this app
 - `./selftest.sh` ends with `✔ self test succeeded` (grouping, duplicate eventId, exactly 2 logged e-mails, example run + crash).
@@ -218,5 +248,7 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
   retries (`/app/queue`) and mails each recipient once when it is back; CouchDB down → `POST …/events` still 202
   for a recently used project and the events are stored after CouchDB returns.
 - Touched client/? `npm run client:build` and `./scripts/example.sh`; check the crash run exits 1 and its event arrives.
-- Touched web/? `npm run check:web`, `npm run dev:web:mock` (every page, narrow window too), `npm run build`.
+- Touched web/? `npm run check:web`, `npm run dev:web:mock` (every page, narrow window too: login, new project, project
+  settings, settings, resolve), `npm run build`.
+- Touched auth? Log in, click every link on the issue page (incl. "JSON"), make sure the app stays logged in.
 - Touched landing/? `npm run dev:landing`, `npm run build`.

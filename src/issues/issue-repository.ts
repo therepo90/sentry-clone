@@ -9,6 +9,7 @@ import type {
   Fingerprint,
   IssueDoc,
   IssueNotification,
+  IssueStatus,
   NotificationStatus,
   IssueStats,
   IssueSummary,
@@ -40,7 +41,10 @@ export class IssueRepository {
       fingerprint: fp.parts,
       firstEventId: event.eventId,
       createdAt: receivedAt,
-      notification: { status: 'pending', at: null, deliveredTo: [], rejected: [], reason: null },
+      notification: { status: 'pending', at: null, deliveredTo: [], rejected: [], reason: null, round: 0 },
+      status: 'unresolved',
+      resolvedAt: null,
+      regressions: 0,
     };
     if ((await this.couch.create(doc)) === 'created') return { issue: doc, created: true };
     const existing = await this.get(fp.issueId);
@@ -54,10 +58,16 @@ export class IssueRepository {
   }
 
   /** Record one recipient's outcome while the notification is pending. Returns the stored notification. */
-  public async recordDelivery(issueId: string, email: string, outcome: DeliveryOutcome, reason: string | null): Promise<IssueNotification | null> {
+  public async recordDelivery(
+    issueId: string,
+    round: number,
+    email: string,
+    outcome: DeliveryOutcome,
+    reason: string | null,
+  ): Promise<IssueNotification | null> {
     const doc = await this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
       const n = IssueRepository.notificationOf(current);
-      if (n.status !== 'pending' || n.deliveredTo.includes(email) || n.rejected.includes(email)) return null;
+      if (n.round !== round || n.status !== 'pending' || n.deliveredTo.includes(email) || n.rejected.includes(email)) return null;
       const next: IssueNotification =
         outcome === 'delivered'
           ? { ...n, deliveredTo: [...n.deliveredTo, email] }
@@ -68,21 +78,64 @@ export class IssueRepository {
   }
 
   /** Close the notification (only while pending). Returns false if it was not pending any more. */
-  public async finishNotification(issueId: string, status: Exclude<NotificationStatus, 'pending'>, reason: string | null): Promise<boolean> {
+  public async finishNotification(
+    issueId: string,
+    round: number,
+    status: Exclude<NotificationStatus, 'pending'>,
+    reason: string | null,
+  ): Promise<boolean> {
     let changed = false;
     await this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
       const n = IssueRepository.notificationOf(current);
-      if (n.status !== 'pending') return null;
+      if (n.round !== round || n.status !== 'pending') return null;
       changed = true;
       return { ...current, notification: { ...n, status, at: new Date().toISOString(), reason: reason ?? n.reason } };
     });
     return changed;
   }
 
-  /** Tolerates documents written before deliveredTo/rejected existed. */
+  /** Tolerates documents written before deliveredTo/rejected/round existed. */
   public static notificationOf(issue: IssueDoc): IssueNotification {
     const n = issue.notification;
-    return { status: n.status, at: n.at ?? null, deliveredTo: n.deliveredTo ?? [], rejected: n.rejected ?? [], reason: n.reason ?? null };
+    return {
+      status: n.status,
+      at: n.at ?? null,
+      deliveredTo: n.deliveredTo ?? [],
+      rejected: n.rejected ?? [],
+      reason: n.reason ?? null,
+      round: n.round ?? 0,
+    };
+  }
+
+  public static statusOf(issue: IssueDoc): IssueStatus {
+    return issue.status ?? 'unresolved';
+  }
+
+  /** Mark as resolved (done) or unresolved again by hand. No e-mail either way. Returns null if the issue is gone. */
+  public async setStatus(issueId: string, status: IssueStatus): Promise<IssueDoc | null> {
+    return this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
+      if (IssueRepository.statusOf(current) === status) return null;
+      return { ...current, status, resolvedAt: status === 'resolved' ? new Date().toISOString() : null };
+    });
+  }
+
+  /**
+   * An event received after the issue was resolved reopens it and starts a new notification round (the error came
+   * back, so people hear about it once more). Events received before the resolve - e.g. still in the queue - do not.
+   * Idempotent: a retried job finds the issue already reopened. Returns the issue as stored.
+   */
+  public async reopenIfResolvedBefore(issueId: string, receivedAt: string): Promise<IssueDoc | null> {
+    return this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
+      if (IssueRepository.statusOf(current) !== 'resolved' || !current.resolvedAt || receivedAt <= current.resolvedAt) return null;
+      const n = IssueRepository.notificationOf(current);
+      return {
+        ...current,
+        status: 'unresolved',
+        resolvedAt: null,
+        regressions: (current.regressions ?? 0) + 1,
+        notification: { status: 'pending', at: null, deliveredTo: [], rejected: [], reason: null, round: n.round + 1 },
+      };
+    });
   }
 
   /** All issues of a project with their statistics, most recently seen first. */

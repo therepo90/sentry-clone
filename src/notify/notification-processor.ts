@@ -8,7 +8,9 @@ import type { ProjectRepository } from '../projects/project-repository.ts';
 import type { NotifyJobData, QueueJob } from '../queue/queue.models.ts';
 import type { IssueMailComposer } from './issue-mail.composer.ts';
 import { MailRejectedError } from './mail-rejected.error.ts';
-import type { Mailer, NotifyOutcome } from './notify.models.ts';
+import type { MailSettingsService } from './mail-settings.service.ts';
+import type { MailerPool } from './mailer-pool.ts';
+import type { NotifyOutcome } from './notify.models.ts';
 
 /** Thrown when an attempt runs out of its time budget; the retry continues with the remaining recipients. */
 export class NotifyBudgetExceeded extends Error {
@@ -19,11 +21,11 @@ export class NotifyBudgetExceeded extends Error {
 }
 
 /**
- * Worker of the notify queue: e-mails each of the project's notifyEmails about a new issue, one recipient
- * at a time, recording every delivery on the issue. A retried job therefore skips recipients that already
- * got the mail; once all are handled the notification is closed and never sent again.
- * At-least-once per recipient: a crash between "accepted by the mail service" and "recorded" re-sends to
- * that one recipient.
+ * Worker of the notify queue: e-mails each recipient from Settings > E-mail about a new (or returning) issue, one
+ * recipient at a time, recording every delivery on the issue. A retried job therefore skips recipients that already
+ * got the mail; once all are handled the round is closed and never sent again. The mail goes out through the
+ * project's own mail settings if it has them, else the default (Settings in the app, else .env).
+ * At-least-once per recipient: a crash between "accepted by the mail service" and "recorded" re-sends to that one.
  */
 @injectable()
 export class NotificationProcessor {
@@ -37,7 +39,8 @@ export class NotificationProcessor {
     @inject(TYPES.EventRepository) private readonly events: EventRepository,
     @inject(TYPES.ProjectRepository) private readonly projects: ProjectRepository,
     @inject(TYPES.IssueMailComposer) private readonly composer: IssueMailComposer,
-    @inject(TYPES.Mailer) private readonly mailer: Mailer,
+    @inject(TYPES.MailSettingsService) private readonly mailSettings: MailSettingsService,
+    @inject(TYPES.MailerPool) private readonly pool: MailerPool,
     @inject(TYPES.Logger) logger: Logger,
   ) {
     this.logger = logger.child({ component: 'notify' });
@@ -46,46 +49,63 @@ export class NotificationProcessor {
   public async handle(job: QueueJob<NotifyJobData>): Promise<NotifyOutcome> {
     const started = Date.now();
     const { issueId } = job.data;
+    const round = job.data.round ?? 0;
     const issue = await this.issues.get(issueId);
     // the ingest job creates the issue before it queues this job
     if (!issue) throw new Error(`issue ${issueId} not found`);
     let n = IssueRepository.notificationOf(issue);
-    if (n.status !== 'pending') return { issueId, result: 'already-done', deliveredTo: n.deliveredTo, rejected: n.rejected };
+    if (n.round !== round || n.status !== 'pending') {
+      return { issueId, result: 'already-done', deliveredTo: n.deliveredTo, rejected: n.rejected };
+    }
 
-    const project = await this.projects.get(issue.projectSlug);
-    const recipients = project?.notifyEmails ?? [];
+    const [project, recipients] = await Promise.all([this.projects.get(issue.projectSlug), this.mailSettings.recipients()]);
     if (!project || recipients.length === 0) {
-      const reason = project ? 'project has no notifyEmails' : 'project not found';
-      await this.issues.finishNotification(issueId, 'skipped', reason);
+      const reason = project ? 'no alert recipients in Settings > E-mail' : 'project not found';
+      await this.issues.finishNotification(issueId, round, 'skipped', reason);
       this.logger.info('notification skipped', { issueId, project: issue.projectSlug, reason });
       return { issueId, result: 'skipped', deliveredTo: [], rejected: [] };
     }
 
-    const content = this.composer.compose(project, issue, await this.events.get(issue.firstEventId));
+    const [profile, prefix, firstEvent] = await Promise.all([
+      this.mailSettings.profile(),
+      this.mailSettings.subjectPrefix(),
+      this.events.get(issue.firstEventId),
+    ]);
+    const mailer = this.pool.get(profile);
+    const content = this.composer.compose(project, issue, firstEvent, { prefix, regression: round > 0 });
     const budgetMs = this.config.queue.notify.expireInSeconds * 1000 * NotificationProcessor.BUDGET_SHARE;
-    const perRecipientMs = this.mailer.maxSendMs + 2 * this.config.couch.timeoutMs;
+    const perRecipientMs = mailer.maxSendMs + 2 * this.config.couch.timeoutMs;
     const todo = () => recipients.filter((r) => !n.deliveredTo.includes(r) && !n.rejected.includes(r));
 
     for (const to of todo()) {
       if (Date.now() - started + perRecipientMs > budgetMs) throw new NotifyBudgetExceeded(todo().length);
       let recorded;
       try {
-        const sent = await this.mailer.send({ ...content, to });
-        recorded = await this.issues.recordDelivery(issueId, to, 'delivered', null);
-        this.logger.info('mail delivered', { issueId, to, transport: this.mailer.transport, messageId: sent.messageId });
+        const sent = await mailer.send({ ...content, to });
+        recorded = await this.issues.recordDelivery(issueId, round, to, 'delivered', null);
+        this.logger.info('mail delivered', { issueId, round, to, transport: mailer.transport, messageId: sent.messageId });
       } catch (err) {
         if (!(err instanceof MailRejectedError)) throw err; // temporary: pg-boss retries, delivered ones are kept
-        recorded = await this.issues.recordDelivery(issueId, to, 'rejected', err.message);
-        this.logger.warn('mail rejected for good', { issueId, to, transport: this.mailer.transport, err });
+        recorded = await this.issues.recordDelivery(issueId, round, to, 'rejected', err.message);
+        this.logger.warn('mail rejected for good', { issueId, round, to, transport: mailer.transport, err });
       }
       if (!recorded) throw new Error(`issue ${issueId} disappeared while notifying`);
       n = recorded;
-      if (n.status !== 'pending') return { issueId, result: 'already-done', deliveredTo: n.deliveredTo, rejected: n.rejected };
+      if (n.round !== round || n.status !== 'pending') return { issueId, result: 'already-done', deliveredTo: n.deliveredTo, rejected: n.rejected };
     }
 
     const result = n.deliveredTo.length > 0 ? 'sent' : 'failed';
-    await this.issues.finishNotification(issueId, result, n.deliveredTo.length > 0 ? n.reason : 'every recipient was rejected');
-    this.logger.info('notification finished', { issueId, project: project.slug, result, deliveredTo: n.deliveredTo, rejected: n.rejected, attempt: job.retryCount + 1 });
+    await this.issues.finishNotification(issueId, round, result, n.deliveredTo.length > 0 ? n.reason : 'every recipient was rejected');
+    this.logger.info('notification finished', {
+      issueId,
+      round,
+      project: project.slug,
+      result,
+      transport: mailer.transport,
+      deliveredTo: n.deliveredTo,
+      rejected: n.rejected,
+      attempt: job.retryCount + 1,
+    });
     return { issueId, result, deliveredTo: n.deliveredTo, rejected: n.rejected };
   }
 }

@@ -1,5 +1,5 @@
-import type { EventDoc, EventLevel, IssueDoc, IssueNotification, IssueStats, ProjectTotals } from '../issues/issues.models.ts';
-import type { Project } from '../projects/projects.models.ts';
+import type { EventDoc, EventLevel, IssueNotification, IssueStats, IssueStatus, ProjectTotals } from '../issues/issues.models.ts';
+import type { ProjectView } from '../projects/projects.models.ts';
 
 /*
  * JSON the app (web/, Svelte) reads from /app/api/*. Dates are ISO strings. web/src/lib/api.models.ts mirrors
@@ -10,15 +10,24 @@ export const ISSUE_SORTS = ['last', 'first', 'events'] as const;
 
 export type IssueSort = (typeof ISSUE_SORTS)[number];
 
+export const ISSUE_STATUS_FILTERS = ['unresolved', 'resolved', 'all'] as const;
+
+export type IssueStatusFilter = (typeof ISSUE_STATUS_FILTERS)[number];
+
 /** A project in the sidebar. */
 export interface NavProject {
   slug: string;
   name: string;
+  /** Unresolved issues. */
   issues: number;
 }
 
 /** GET /app/api/session - sidebar, links and chart range. */
 export interface SessionData {
+  /** APP_LOGIN: false = no login, the app hides "Log out". */
+  loginRequired: boolean;
+  /** Who is logged in (DASHBOARD_USER); empty without login. */
+  user: string;
   generatedAt: string;
   refreshSec: number;
   couchUrl: string;
@@ -43,7 +52,7 @@ export interface StackFrame {
 }
 
 export interface ProjectCard {
-  project: Project;
+  project: ProjectView;
   totals: ProjectTotals;
   daily: number[];
 }
@@ -56,6 +65,7 @@ export interface OverviewData {
 export interface IssueQuery {
   q: string;
   level: EventLevel | '';
+  status: IssueStatusFilter;
   sort: IssueSort;
   page: number;
 }
@@ -71,6 +81,9 @@ export interface IssueView {
   firstEventId: string;
   createdAt: string;
   notification: IssueNotification;
+  status: IssueStatus;
+  resolvedAt: string | null;
+  regressions: number;
 }
 
 /** An event as sent to the app (without CouchDB fields). */
@@ -84,16 +97,17 @@ export interface IssueRow {
 
 /** GET /app/api/projects/:slug/issues?q=&level=&sort=&page= */
 export interface ProjectPageData {
-  project: Project;
-  dsn: string;
+  project: ProjectView;
   rows: IssueRow[];
-  /** All issues of the project / issues matching the filters. */
+  /** All issues of the project (any status) / issues matching the filters. */
   total: number;
   matching: number;
   page: number;
   pages: number;
   query: IssueQuery;
+  /** Levels within the selected status. */
   levelCounts: Partial<Record<EventLevel, number>>;
+  statusCounts: Record<IssueStatus, number>;
 }
 
 export interface TagValueCount {
@@ -110,7 +124,7 @@ export interface TagSummary {
 
 /** GET /app/api/issues/:id?event= */
 export interface IssuePageData {
-  project: Project | null;
+  project: ProjectView | null;
   issue: IssueView;
   stats: IssueStats | null;
   daily: number[];

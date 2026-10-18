@@ -1,5 +1,5 @@
 import type { LogLevel } from '../logging/logger.models.ts';
-import type { MailHttpBodyFormat, MailTransportName } from '../notify/notify.models.ts';
+import type { MailProfile } from '../notify/notify.models.ts';
 
 export interface StartupSettings {
   retryAttempts: number;
@@ -30,9 +30,13 @@ export interface ApiSettings {
 }
 
 export interface DashboardSettings {
-  /** HTTP Basic auth for the app (/app). */
+  /** Login of the app (/app): the login form, or HTTP Basic auth for scripts calling /app/api. */
   user: string;
   password: string;
+  /** APP_LOGIN: false (default) = the app is open to anyone who can reach it; true = login form + session cookie. */
+  loginRequired: boolean;
+  /** How long a login lasts (session cookie). */
+  sessionTtlHours: number;
   pageSize: number;
   eventsPerIssue: number;
   refreshSec: number;
@@ -80,33 +84,16 @@ export interface QueueSettings {
   notify: QueueDefinition;
 }
 
-export interface SmtpSettings {
-  host: string;
-  port: number;
-  secure: boolean;
-  /** Empty = no SMTP authentication. */
-  user: string;
-  password: string;
-  timeoutMs: number;
-  from: string;
-}
-
-/** The HTTP mail service: POST { to, subject, body, pw } (one recipient per request). */
-export interface HttpMailSettings {
-  url: string;
-  /** Sent as `pw` (secret, from .env). */
-  password: string;
-  timeoutMs: number;
-  bodyFormat: MailHttpBodyFormat;
-}
-
 export interface MailSettings {
-  /** http = HTTP mail service, smtp = SMTP server, log = only log the mail (dev). */
-  transport: MailTransportName;
-  /** Prepended to every subject, followed by a space, e.g. "MyCompany". */
+  /** Used until e-mail settings are saved in the app (Settings > E-mail); from MAIL_* / SMTP_* in .env. */
+  defaults: MailProfile;
+  /** MAIL_TO: who gets alerts until the e-mail settings are saved in the app. */
+  recipients: string[];
+  /** Prepended to every subject (followed by a space), e.g. "MyCompany"; also editable in the app. */
   subjectPrefix: string;
-  http: HttpMailSettings;
-  smtp: SmtpSettings;
+  /** Timeouts stay in .env: they bound how long a notify job may run (NOTIFY_EXPIRE_SEC). */
+  httpTimeoutMs: number;
+  smtpTimeoutMs: number;
   /** Optional link to a mail UI (Mailpit in dev), shown under Maintenance in the app. */
   uiUrl: string;
 }

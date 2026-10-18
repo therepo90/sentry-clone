@@ -5,16 +5,24 @@ import type {
   IssuePage,
   IssueQuery,
   IssueRow,
+  IssueStatus,
   Level,
+  LogEntry,
+  MailSettings,
+  MailSettingsInput,
+  MailTestResult,
+  NewProject,
   NotificationStatus,
   Overview,
   Project,
   ProjectPage,
+  ProjectUpdate,
   QueuePage,
   Session,
   StackFrame,
   TagSummary,
 } from './api.models.ts';
+import { auth } from './auth.svelte.ts';
 import { ApiError } from './http-api.ts';
 
 /*
@@ -46,9 +54,9 @@ interface IssueSpec {
 }
 
 const PROJECTS: Project[] = [
-  project('shop', 'Shop', ['dev@shop.example', 'ops@shop.example']),
-  project('billing-api', 'Billing API', ['billing@shop.example']),
-  project('admin', 'Admin panel', []),
+  project('shop', 'Shop'),
+  project('billing-api', 'Billing API'),
+  project('admin', 'Admin panel'),
 ];
 
 const SPECS: IssueSpec[] = [
@@ -65,9 +73,10 @@ const SPECS: IssueSpec[] = [
   spec('admin', 'error', 'ChunkLoadError', 'Loading chunk 482 failed.', [['requireEnsure', 'https://admin.shop.example/assets/index-9f1c2.js', 1], ['loadRoute', 'https://admin.shop.example/assets/router-3ab1.js', 1]], 14, 4, 'skipped', 0.6),
 ];
 
-function project(slug: string, name: string, notifyEmails: string[]): Project {
+function project(slug: string, name: string): Project {
   const at = new Date(Date.now() - 30 * DAY_MS).toISOString();
-  return { slug, name, key: `${slug}-${'3f9a1c2b77e04d1a'.repeat(3)}`, notifyEmails, createdAt: at, updatedAt: at };
+  const key = `${slug.replace(/-/g, '')}${'3f9a1c2b77e04d1a'.repeat(3)}`.slice(0, 48);
+  return { slug, name, key, dsn: `http://${key}@localhost:3000/${slug}`, createdAt: at, updatedAt: at };
 }
 
 function spec(
@@ -93,6 +102,7 @@ interface MockIssue {
 
 const today = Math.floor(Date.now() / DAY_MS);
 const firstDay = today - DAYS + 1;
+const RECIPIENTS = ['dev@shop.example', 'ops@shop.example'];
 const ISSUES: MockIssue[] = SPECS.map((s, i) => build(s, i));
 
 function build(s: IssueSpec, index: number): MockIssue {
@@ -140,8 +150,14 @@ function build(s: IssueSpec, index: number): MockIssue {
       serverName: `web-${(k % 3) + 1}`,
       tags: { component: s.frames[0]?.[1].split('/').at(-2) ?? 'jobs', region: k % 2 ? 'eu-west' : 'eu-central' },
       user,
-      extra: k === 0 ? { cartId: 'c-1001', items: null, attempt: 2 } : {},
+      extra: {
+        service: `${s.project}-api`,
+        ...(k === 0
+          ? { cartId: 'c-1001', items: null, attempt: 2, order: { id: 'o-7731', total: 129.9, currency: 'PLN', lines: [{ sku: 'TORCH-1', qty: 2 }] } }
+          : { cartId: `c-10${10 + k}`, attempt: 1 }),
+      },
       request: s.frames.length ? { method: 'POST', url: `https://${s.project}.example/api/${s.frames[0]?.[0].toLowerCase()}` } : null,
+      logs: mockLogs(at, s.frames[0]?.[0] ?? 'job', k),
     };
   });
   const issue: Issue = {
@@ -156,12 +172,35 @@ function build(s: IssueSpec, index: number): MockIssue {
     notification: {
       status: s.mail,
       at: s.mail === 'pending' ? null : createdAt,
-      deliveredTo: s.mail === 'sent' ? (PROJECTS.find((p) => p.slug === s.project)?.notifyEmails ?? []) : [],
-      rejected: s.mail === 'failed' ? ['ops@shop.example'] : [],
-      reason: s.mail === 'skipped' ? 'project has no notifyEmails' : s.mail === 'failed' ? 'every recipient was rejected' : null,
+      deliveredTo: s.mail === 'sent' ? RECIPIENTS : [],
+      rejected: s.mail === 'failed' ? RECIPIENTS : [],
+      reason: s.mail === 'skipped' ? 'no alert recipients in Settings > E-mail' : s.mail === 'failed' ? 'every recipient was rejected' : null,
+      round: 0,
     },
+    status: index === 4 ? 'resolved' : 'unresolved',
+    resolvedAt: index === 4 ? new Date(Date.now() - DAY_MS).toISOString() : null,
+    regressions: 0,
   };
   return { issue, events, frames, daily };
+}
+
+/** The log a real client would send: console lines and Lighty.addLog entries before the error. */
+function mockLogs(atIso: string, fn: string, k: number): LogEntry[] {
+  const at = Date.parse(atIso);
+  const line = (msBefore: number, level: LogEntry['level'], message: string, data?: Record<string, unknown>): LogEntry => ({
+    timestamp: new Date(at - msBefore).toISOString(),
+    level,
+    message,
+    ...(data ? { data } : {}),
+  });
+  return [
+    line(61_000, 'info', 'server listening on :3000 (pid 4121)'),
+    line(4_200, 'info', `POST /api/${fn.toLowerCase()} (user ${40 + k})`),
+    line(4_150, 'debug', 'session loaded', { sessionId: `s-${9000 + k}`, source: 'redis', ms: 3 }),
+    line(3_900, 'log', 'cart restored from the session store'),
+    line(1_200, 'warning', 'payment provider slow: 2870 ms', { provider: 'demo-pay', attempt: 1 }),
+    line(40, 'error', `${fn} failed, answering 500`),
+  ];
 }
 
 function stats(m: MockIssue) {
@@ -172,15 +211,78 @@ function delay<T>(value: T): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), 120 + Math.random() * 180));
 }
 
+let mailSettings: MailSettings = {
+  recipients: RECIPIENTS,
+  smtp: { host: 'localhost', port: 1025, secure: false, user: '', from: 'LightyErrors <errors@localhost>', passwordSet: false },
+  subjectPrefix: '',
+  delivery: 'smtp',
+  source: 'env',
+  updatedAt: null,
+};
+
+/** The same checks as the API (MailProfiles.smtpProblems + zod), so the form shows the same errors. */
+function mailProblems(input: MailSettingsInput, passwordSet: boolean): { path: string; message: string }[] {
+  const out: { path: string; message: string }[] = [];
+  input.recipients.forEach((e, i) => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) out.push({ path: `recipients.${i}`, message: `"${e}" is not an e-mail address` });
+  });
+  if (input.smtp.host) {
+    if (input.smtp.from.trim().length < 3) out.push({ path: 'smtp.from', message: 'the sender, e.g. LightyErrors <errors@example.com>' });
+    if (input.smtp.user && !passwordSet) out.push({ path: 'smtp.password', message: 'the password for the SMTP user' });
+  }
+  return out;
+}
+
+function requireProject(slug: string): Project {
+  const p = PROJECTS.find((x) => x.slug === slug);
+  if (!p) throw new ApiError(404, 'Project not found');
+  return p;
+}
+
+function issuePage(m: MockIssue, eventId: string | null): IssuePage {
+  const event = m.events.find((e) => e.eventId === eventId) ?? m.events[0] ?? null;
+  return {
+    project: PROJECTS.find((p) => p.slug === m.issue.projectSlug) ?? null,
+    issue: m.issue,
+    stats: stats(m),
+    daily: m.daily,
+    event,
+    frames: event?.exception ? m.frames : [],
+    recent: m.events,
+    tags: tagSummary(m.events),
+    couchDocUrl: `http://localhost:5984/_utils/#database/lighty/issue%3A${m.issue.issueId}`,
+  };
+}
+
+function testResult(to: string): MailTestResult {
+  return { ok: true, to, messageId: `<mock-${Date.now()}@lighty>`, error: null };
+}
+
+/** In-memory API for `npm run dev:mock`: every action works, nothing is saved across reloads. */
 export class MockApi implements Api {
+  public async login(user: string, password: string): Promise<void> {
+    await delay(null);
+    if (!user || !password) throw new ApiError(401, 'Wrong user or password');
+    auth.loggedIn = true;
+  }
+
+  public async logout(): Promise<void> {
+    await delay(null);
+    auth.loggedIn = false;
+  }
+
   public session(): Promise<Session> {
+    if (auth.loggedIn === false) return Promise.reject(new ApiError(401, 'Login required'));
+    auth.loggedIn = true;
     return delay({
+      loginRequired: false,
+      user: '',
       generatedAt: new Date().toISOString(),
       refreshSec: 0,
       couchUrl: 'http://localhost:5984/_utils/#database/lighty/_all_docs',
       mailUiUrl: 'http://localhost:8025',
       publicUrl: 'http://localhost:3000',
-      nav: PROJECTS.map((p) => ({ slug: p.slug, name: p.name, issues: ISSUES.filter((m) => m.issue.projectSlug === p.slug).length })),
+      nav: PROJECTS.map((p) => ({ slug: p.slug, name: p.name, issues: ISSUES.filter((m) => m.issue.projectSlug === p.slug && m.issue.status === 'unresolved').length })),
       chartDays: DAYS,
       firstDay,
     });
@@ -192,26 +294,68 @@ export class MockApi implements Api {
         const mine = ISSUES.filter((m) => m.issue.projectSlug === project.slug);
         const daily = new Array<number>(DAYS).fill(0).map((_, d) => mine.reduce((n, m) => n + (m.daily[d] ?? 0), 0));
         const last = mine.map((m) => stats(m).lastSeen).sort().at(-1) ?? null;
-        return { project, totals: { issues: mine.length, events: daily.reduce((a, b) => a + b, 0), lastSeen: last }, daily };
+        const open = mine.filter((m) => m.issue.status === 'unresolved').length;
+        return { project, totals: { issues: open, events: daily.reduce((a, b) => a + b, 0), lastSeen: last }, daily };
       }),
     });
+  }
+
+  public async createProject(input: NewProject): Promise<Project> {
+    await delay(null);
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(input.slug)) {
+      throw new ApiError(400, 'Invalid request body', [{ path: 'slug', message: 'lowercase letters, digits and "-", max 63 characters' }]);
+    }
+    if (PROJECTS.some((p) => p.slug === input.slug)) throw new ApiError(409, `Project "${input.slug}" already exists`);
+    const p = project(input.slug, input.name || input.slug);
+    p.createdAt = p.updatedAt = new Date().toISOString();
+    PROJECTS.push(p);
+    return structuredClone(p);
+  }
+
+  public getProject(slug: string): Promise<Project> {
+    try {
+      return delay(requireProject(slug));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  public async updateProject(slug: string, update: ProjectUpdate): Promise<Project> {
+    await delay(null);
+    const p = requireProject(slug);
+    p.name = update.name;
+    p.updatedAt = new Date().toISOString();
+    return structuredClone(p);
+  }
+
+  public async rotateKey(slug: string): Promise<Project> {
+    await delay(null);
+    const p = requireProject(slug);
+    p.key = Array.from({ length: 48 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+    p.dsn = `http://${p.key}@localhost:3000/${p.slug}`;
+    return structuredClone(p);
   }
 
   public project(slug: string, search: string): Promise<ProjectPage> {
     const project = PROJECTS.find((p) => p.slug === slug);
     if (!project) return Promise.reject(new ApiError(404, 'Project not found'));
     const params = new URLSearchParams(search);
+    const status = params.get('status');
     const query: IssueQuery = {
       q: params.get('q') ?? '',
       level: (params.get('level') ?? '') as IssueQuery['level'],
+      status: status === 'resolved' || status === 'all' ? status : 'unresolved',
       sort: (['last', 'first', 'events'].includes(params.get('sort') ?? '') ? params.get('sort') : 'last') as IssueQuery['sort'],
       page: Math.max(1, Number(params.get('page')) || 1),
     };
     const all: IssueRow[] = ISSUES.filter((m) => m.issue.projectSlug === slug).map((m) => ({ issue: m.issue, stats: stats(m), daily: m.daily }));
+    const statusCounts = { unresolved: 0, resolved: 0 };
+    for (const r of all) statusCounts[r.issue.status] += 1;
+    const inStatus = query.status === 'all' ? all : all.filter((r) => r.issue.status === query.status);
     const levelCounts: ProjectPage['levelCounts'] = {};
-    for (const r of all) levelCounts[r.issue.level] = (levelCounts[r.issue.level] ?? 0) + 1;
+    for (const r of inStatus) levelCounts[r.issue.level] = (levelCounts[r.issue.level] ?? 0) + 1;
     const q = query.q.toLowerCase();
-    const rows = all
+    const rows = inStatus
       .filter((r) => (!query.level || r.issue.level === query.level) && (!q || `${r.issue.title} ${r.issue.culprit}`.toLowerCase().includes(q)))
       .sort((a, b) =>
         query.sort === 'events'
@@ -223,7 +367,6 @@ export class MockApi implements Api {
     const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     return delay({
       project,
-      dsn: `http://${project.key}@localhost:3000/${project.slug}`,
       rows: rows.slice((query.page - 1) * PAGE_SIZE, query.page * PAGE_SIZE),
       total: all.length,
       matching: rows.length,
@@ -231,24 +374,49 @@ export class MockApi implements Api {
       pages,
       query,
       levelCounts,
+      statusCounts,
     });
   }
 
   public issue(issueId: string, eventId: string | null): Promise<IssuePage> {
     const m = ISSUES.find((x) => x.issue.issueId === issueId);
     if (!m) return Promise.reject(new ApiError(404, 'Issue not found'));
-    const event = m.events.find((e) => e.eventId === eventId) ?? m.events[0] ?? null;
-    return delay({
-      project: PROJECTS.find((p) => p.slug === m.issue.projectSlug) ?? null,
-      issue: m.issue,
-      stats: stats(m),
-      daily: m.daily,
-      event,
-      frames: event?.exception ? m.frames : [],
-      recent: m.events,
-      tags: tagSummary(m.events),
-      couchDocUrl: `http://localhost:5984/_utils/#database/lighty/issue%3A${issueId}`,
-    });
+    return delay(issuePage(m, eventId));
+  }
+
+  public async setIssueStatus(issueId: string, status: IssueStatus): Promise<IssuePage> {
+    await delay(null);
+    const m = ISSUES.find((x) => x.issue.issueId === issueId);
+    if (!m) throw new ApiError(404, 'Issue not found');
+    m.issue.status = status;
+    m.issue.resolvedAt = status === 'resolved' ? new Date().toISOString() : null;
+    return structuredClone(issuePage(m, null));
+  }
+
+  public mailSettings(): Promise<MailSettings> {
+    return delay(mailSettings);
+  }
+
+  public async saveMailSettings(input: MailSettingsInput): Promise<MailSettings> {
+    await delay(null);
+    const passwordSet = Boolean(input.smtp.password) || (mailSettings.smtp.passwordSet && input.smtp.host !== '');
+    const problems = mailProblems(input, passwordSet);
+    if (problems.length) throw new ApiError(400, 'E-mail settings are incomplete', problems);
+    const { password: _pw, ...smtp } = input.smtp;
+    mailSettings = {
+      recipients: [...new Set(input.recipients.map((e) => e.toLowerCase()))],
+      smtp: { ...smtp, passwordSet },
+      subjectPrefix: input.subjectPrefix.trim(),
+      delivery: smtp.host ? 'smtp' : 'server',
+      source: 'app',
+      updatedAt: new Date().toISOString(),
+    };
+    return structuredClone(mailSettings);
+  }
+
+  public async testMail(to: string): Promise<MailTestResult> {
+    await delay(null);
+    return testResult(to);
   }
 
   public queue(): Promise<QueuePage> {

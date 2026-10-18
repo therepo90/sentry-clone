@@ -13,6 +13,18 @@ export interface ExceptionInfo {
   stacktrace: string;
 }
 
+export const LOG_LEVELS = ['debug', 'log', 'info', 'warning', 'error'] as const;
+
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** One line of the reporting app's log before the event (console.* / Lighty.addLog), like Sentry's breadcrumbs. */
+export interface LogEntry {
+  timestamp: string;
+  level: LogLevel;
+  message: string;
+  data?: Record<string, unknown>;
+}
+
 export interface RequestInfo {
   method: string;
   url: string;
@@ -32,9 +44,12 @@ export interface ReportedEvent {
   release: string;
   serverName: string;
   tags: Record<string, string>;
+  /** What the event is about (client `extra` / setContext). */
   extra: Record<string, unknown>;
   user: Record<string, string>;
   request: RequestInfo | null;
+  /** The app's recent log lines, oldest first (empty for events stored before logs existed). */
+  logs: LogEntry[];
 }
 
 /** One occurrence, stored as `event:<eventId>`. */
@@ -49,6 +64,10 @@ export interface EventDoc extends CouchDoc, Omit<ReportedEvent, 'fingerprint'> {
 
 export type NotificationStatus = 'pending' | 'sent' | 'skipped' | 'failed';
 
+export const ISSUE_STATUSES = ['unresolved', 'resolved'] as const;
+
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+
 /**
  * E-mail state of an issue. Mails go out one recipient at a time and every delivery is recorded, so a
  * retried job continues where the previous attempt stopped instead of mailing everybody again.
@@ -62,6 +81,8 @@ export interface IssueNotification {
   rejected: string[];
   /** Why it was skipped / what was rejected. */
   reason: string | null;
+  /** 0 = the first appearance; n = the n-th time the issue came back after being resolved. */
+  round: number;
 }
 
 export type DeliveryOutcome = 'delivered' | 'rejected';
@@ -82,6 +103,11 @@ export interface IssueDoc extends CouchDoc {
   firstEventId: string;
   createdAt: string;
   notification: IssueNotification;
+  /** Missing on documents from before resolving existed = unresolved. */
+  status?: IssueStatus;
+  resolvedAt?: string | null;
+  /** How often the issue came back after being resolved. */
+  regressions?: number;
 }
 
 export interface Fingerprint {

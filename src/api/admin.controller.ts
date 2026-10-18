@@ -3,21 +3,21 @@ import { inject, injectable } from 'inversify';
 import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import type { EventRepository } from '../issues/event-repository.ts';
-import type { IssueRepository } from '../issues/issue-repository.ts';
+import { IssueRepository } from '../issues/issue-repository.ts';
 import type { IssueDoc } from '../issues/issues.models.ts';
+import type { MailInputValidator } from '../notify/mail-input.validator.ts';
+import type { MailSettingsService } from '../notify/mail-settings.service.ts';
 import type { ProjectInputValidator } from '../projects/project-input.validator.ts';
-import type { ProjectKeyVerifier } from '../projects/project-key-verifier.ts';
-import type { ProjectRepository } from '../projects/project-repository.ts';
-import { Dsn } from '../projects/dsn.ts';
-import type { Project } from '../projects/projects.models.ts';
+import type { ProjectService } from '../projects/project-service.ts';
 import type { AuthGuard } from './auth-guard.ts';
 import type { Controller } from './api.models.ts';
 import { HttpError } from './http-error.ts';
 
 /**
- * Admin JSON API (Bearer API_SECRET): projects and their issues.
+ * Admin JSON API for scripts (Bearer API_SECRET): projects and their issues. The app has the same actions under /app/api.
  *   POST /api/projects · GET /api/projects · GET|PATCH /api/projects/:slug · POST /api/projects/:slug/rotate-key
- *   GET /api/projects/:slug/issues · GET /api/issues/:id
+ *   GET /api/projects/:slug/issues · GET /api/issues/:id · POST /api/issues/:id/resolve · POST /api/issues/:id/reopen
+ *   GET|PUT /api/settings/mail (alert recipients, SMTP - the same as Settings > E-mail)
  */
 @injectable()
 export class AdminController implements Controller {
@@ -26,50 +26,48 @@ export class AdminController implements Controller {
   public constructor(
     @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.AuthGuard) private readonly guard: AuthGuard,
-    @inject(TYPES.ProjectRepository) private readonly projects: ProjectRepository,
+    @inject(TYPES.ProjectService) private readonly projects: ProjectService,
     @inject(TYPES.ProjectInputValidator) private readonly validator: ProjectInputValidator,
-    @inject(TYPES.ProjectKeyVerifier) private readonly keys: ProjectKeyVerifier,
     @inject(TYPES.IssueRepository) private readonly issues: IssueRepository,
     @inject(TYPES.EventRepository) private readonly events: EventRepository,
+    @inject(TYPES.MailSettingsService) private readonly mail: MailSettingsService,
+    @inject(TYPES.MailInputValidator) private readonly mailInput: MailInputValidator,
   ) {}
 
   public router(): Router {
     const r = Router();
     r.use(this.guard.bearer());
 
+    r.get('/settings/mail', async (_req, res) => {
+      res.json(await this.mail.view());
+    });
+
+    r.put('/settings/mail', async (req, res) => {
+      res.json(await this.mail.save(this.mailInput.parseSettings(req.body)));
+    });
+
     r.post('/projects', async (req, res) => {
-      const input = this.validator.parseCreate(req.body);
-      const project = await this.projects.create(input);
-      if (!project) throw new HttpError(409, `Project "${input.slug}" already exists`);
-      this.keys.remember(project);
-      res.status(201).json(this.withDsn(project));
+      res.status(201).json(await this.projects.create(this.validator.parseCreate(req.body)));
     });
 
     r.get('/projects', async (_req, res) => {
-      res.json((await this.projects.list()).map((p) => this.withDsn(p)));
+      res.json(await this.projects.list());
     });
 
     r.get('/projects/:slug', async (req, res) => {
-      res.json(this.withDsn(await this.requireProject(req.params.slug)));
+      res.json(this.projects.view(await this.projects.require(req.params.slug)));
     });
 
     r.patch('/projects/:slug', async (req, res) => {
-      const input = this.validator.parseUpdate(req.body);
-      const project = await this.projects.update(req.params.slug, input);
-      if (!project) throw new HttpError(404, 'Project not found');
-      this.keys.remember(project);
-      res.json(this.withDsn(project));
+      res.json(await this.projects.update(req.params.slug, this.validator.parseUpdate(req.body)));
     });
 
     r.post('/projects/:slug/rotate-key', async (req, res) => {
-      const project = await this.projects.rotateKey(req.params.slug);
-      if (!project) throw new HttpError(404, 'Project not found');
-      this.keys.remember(project);
-      res.json(this.withDsn(project));
+      res.json(await this.projects.rotateKey(req.params.slug));
     });
 
     r.get('/projects/:slug/issues', async (req, res) => {
-      const project = await this.requireProject(req.params.slug);
+      const project = await this.projects.require(req.params.slug);
       const summaries = await this.issues.listForProject(project.slug);
       res.json(summaries.map(({ issue, stats }) => ({ ...AdminController.issueBody(issue), ...stats })));
     });
@@ -88,21 +86,25 @@ export class AdminController implements Controller {
       });
     });
 
+    for (const [action, status] of [['resolve', 'resolved'], ['reopen', 'unresolved']] as const) {
+      r.post(`/issues/:id/${action}`, async (req, res) => {
+        const issue = await this.issues.setStatus(req.params.id, status);
+        if (!issue) throw new HttpError(404, 'Issue not found');
+        res.json(AdminController.issueBody(issue));
+      });
+    }
+
     return r;
-  }
-
-  private withDsn(project: Project): Project & { dsn: string } {
-    return { ...project, dsn: Dsn.forProject(this.config.api.publicUrl, project) };
-  }
-
-  private async requireProject(slug: string): Promise<Project> {
-    const project = await this.projects.get(slug);
-    if (!project) throw new HttpError(404, 'Project not found');
-    return project;
   }
 
   private static issueBody(issue: IssueDoc): Omit<IssueDoc, '_id' | '_rev' | 'type'> {
     const { _id, _rev, type, ...rest } = issue;
-    return rest;
+    return {
+      ...rest,
+      status: IssueRepository.statusOf(issue),
+      resolvedAt: issue.resolvedAt ?? null,
+      regressions: issue.regressions ?? 0,
+      notification: IssueRepository.notificationOf(issue),
+    };
   }
 }

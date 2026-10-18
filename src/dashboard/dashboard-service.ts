@@ -3,9 +3,9 @@ import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import type { EventRepository } from '../issues/event-repository.ts';
 import { IssueRepository } from '../issues/issue-repository.ts';
-import type { EventDoc, EventLevel, IssueDoc, IssueSummary } from '../issues/issues.models.ts';
-import { Dsn } from '../projects/dsn.ts';
+import type { EventDoc, EventLevel, IssueDoc, IssueStatus, IssueSummary } from '../issues/issues.models.ts';
 import type { ProjectRepository } from '../projects/project-repository.ts';
+import type { ProjectService } from '../projects/project-service.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
 import type {
@@ -36,11 +36,14 @@ export class DashboardService {
     @inject(TYPES.QueueService) private readonly queueService: QueueService,
     @inject(TYPES.CouchClient) private readonly couch: CouchClient,
     @inject(TYPES.StackParser) private readonly stacks: StackParser,
+    @inject(TYPES.ProjectService) private readonly projectViews: ProjectService,
   ) {}
 
   public async session(): Promise<SessionData> {
     const [projects, totals] = await Promise.all([this.projects.list(), this.issues.totalsByProject()]);
     return {
+      loginRequired: this.config.dashboard.loginRequired,
+      user: this.config.dashboard.loginRequired ? this.config.dashboard.user : '',
       generatedAt: new Date().toISOString(),
       refreshSec: this.config.dashboard.refreshSec,
       couchUrl: this.couch.fauxtonDbUrl(),
@@ -59,7 +62,7 @@ export class DashboardService {
       this.issues.dailyByProject(DashboardService.CHART_DAYS),
     ]);
     const cards = projects.map((project) => ({
-      project,
+      project: this.projectViews.view(project),
       totals: totals.get(project.slug) ?? { issues: 0, events: 0, lastSeen: null },
       daily: daily.get(project.slug) ?? DashboardService.zeros(),
     }));
@@ -71,11 +74,14 @@ export class DashboardService {
     const project = await this.projects.get(slug);
     if (!project) return null;
     const [all, daily] = await Promise.all([this.issues.listForProject(slug), this.issues.dailyByIssue(slug, DashboardService.CHART_DAYS)]);
+    const statusCounts: Record<IssueStatus, number> = { unresolved: 0, resolved: 0 };
+    for (const s of all) statusCounts[IssueRepository.statusOf(s.issue)] += 1;
+    const inStatus = query.status === 'all' ? all : all.filter((s) => IssueRepository.statusOf(s.issue) === query.status);
     const levelCounts: Partial<Record<EventLevel, number>> = {};
-    for (const s of all) levelCounts[s.issue.level] = (levelCounts[s.issue.level] ?? 0) + 1;
+    for (const s of inStatus) levelCounts[s.issue.level] = (levelCounts[s.issue.level] ?? 0) + 1;
 
     const q = query.q.toLowerCase();
-    const matching = all.filter(
+    const matching = inStatus.filter(
       (s) =>
         (!query.level || s.issue.level === query.level) &&
         (!q || s.issue.title.toLowerCase().includes(q) || s.issue.culprit.toLowerCase().includes(q)),
@@ -90,8 +96,7 @@ export class DashboardService {
       daily: daily.get(s.issue.issueId) ?? DashboardService.zeros(),
     }));
     return {
-      project,
-      dsn: Dsn.forProject(this.config.api.publicUrl, project),
+      project: this.projectViews.view(project),
       rows,
       total: all.length,
       matching: matching.length,
@@ -99,6 +104,7 @@ export class DashboardService {
       pages,
       query: { ...query, page },
       levelCounts,
+      statusCounts,
     };
   }
 
@@ -117,13 +123,14 @@ export class DashboardService {
       if (chosen && chosen.issueId === issue.issueId) event = chosen;
     }
     return {
-      project,
+      project: project ? this.projectViews.view(project) : null,
       issue: DashboardService.issueView(issue),
       stats,
       daily,
       event: event ? DashboardService.eventView(event) : null,
       frames: event?.exception?.stacktrace ? this.stacks.parse(event.exception.stacktrace) : [],
-      recent: recent.map((e) => DashboardService.eventView(e)),
+      // the list needs no logs (up to ~32 KB each); the shown event has them
+      recent: recent.map((e) => ({ ...DashboardService.eventView(e), logs: [] })),
       tags: DashboardService.tagSummary(recent),
       couchDocUrl: this.couch.fauxtonDocUrl(IssueRepository.docId(issue.issueId)),
     };
@@ -156,12 +163,15 @@ export class DashboardService {
       firstEventId: doc.firstEventId,
       createdAt: doc.createdAt,
       notification: IssueRepository.notificationOf(doc),
+      status: IssueRepository.statusOf(doc),
+      resolvedAt: doc.resolvedAt ?? null,
+      regressions: doc.regressions ?? 0,
     };
   }
 
   private static eventView(doc: EventDoc): EventView {
     const { _id, _rev, type, receivedAtMs, ...rest } = doc;
-    return rest;
+    return { ...rest, extra: rest.extra ?? {}, logs: rest.logs ?? [] };
   }
 
   /** environment, release, server and every tag key with its most frequent values over the sample. */

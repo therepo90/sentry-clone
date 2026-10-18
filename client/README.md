@@ -1,26 +1,45 @@
 # lighty-errors-client
 
-Client for LightyErrors with a Sentry-like API. No dependencies — it sends JSON over HTTP with `fetch`
-(Node 18+; works in browsers too, without the process hooks).
+Error reporting client for LightyErrors - lightweight, self-hosted error tracking - with a
+Sentry-like API. No dependencies: it sends JSON over HTTP with `fetch` (Node 18+; works in browsers too, without the
+process hooks).
+
+```bash
+npm i lighty-errors-client
+```
 
 ```ts
-import * as Lighty from 'lighty-errors-client';
+import { Lighty } from 'lighty-errors-client';
 
 Lighty.init({
-  dsn: 'https://<project-key>@errors.example.com/<project>', // project page in the dashboard
+  dsn: 'https://<project-key>@errors.example.com/<project>', // project settings in the app
   environment: 'production',
   release: 'shop@1.4.2',
+  extra: { service: 'shop-api', region: 'eu-central' }, // context on every event
 });
 
+Lighty.setContext('order', { id: order.id, total: order.total }); // context for the following events
 try {
   doSomething();
 } catch (err) {
-  Lighty.captureException(err, { tags: { feature: 'checkout' }, extra: { orderId } });
+  // extra = what THIS event is about; shown under "Context" on the event page
+  Lighty.captureException(err, { tags: { feature: 'checkout' }, extra: { orderId, input } });
 }
 Lighty.captureMessage('Payment provider slow', 'warning');
 
 await Lighty.flush(2000); // e.g. at the end of a script / lambda
 ```
+
+## Context ("extra")
+Any JSON fields describing what an event is about. Three places, merged in this order (later wins):
+`init({ extra })` → `setExtra(key, value)` / `setExtras({...})` / `setContext(name, {...} | null)` →
+`captureException(err, { extra })`. Shown on the event page under **Context**, field by field.
+
+## Log
+Every `console.debug/log/info/warn/error` line is recorded (`captureConsole`, default on) and the last
+`maxLogs` (100) lines go with each event - the app shows them under **Log**, like Sentry's breadcrumbs.
+Feed your own logger with `Lighty.addLog(message, data?, level?)` (levels `debug`, `log`, `info`, `warning`, `error`),
+e.g. from a pino/winston hook. At most ~32 KB of log per event; the oldest lines go first.
 
 ## How sending works
 - Events are collected in memory and sent in one request (`POST /api/projects/<project>/events/batch`) when
@@ -40,14 +59,19 @@ await Lighty.flush(2000); // e.g. at the end of a script / lambda
 - Note: `process.exit()` called by your own code skips async work — `await Lighty.flush()` before it.
 
 ## API
-`init(options)`, `captureException(error, context?)`, `captureMessage(message, level | context?)`, `setTag`, `setTags`,
-`setUser(user | null)`, `setExtra`, `flush(timeoutMs?)`, `close(timeoutMs?)`, `getClient()`, `LightyClient`, `parseDsn`.
+`Lighty.init(options)`, `captureException(error, context?)`, `captureMessage(message, level | context?)`, `setTag`,
+`setTags`, `setUser(user | null)`, `setExtra`, `setExtras`, `setContext`, `addLog`, `flush(timeoutMs?)`,
+`close(timeoutMs?)`, `getClient()`. Also exported: `LightyClient`, `parseDsn`, and the same functions one by one
+(`import { captureException } from 'lighty-errors-client'`).
 
 `context`: `{ level, tags, extra, user, fingerprint, request: { method, url } }`.
 Options: `dsn`, `environment`, `release`, `serverName`, `enabled`, `maxBatchSize`, `flushIntervalMs`, `maxQueueSize`,
 `requestTimeoutMs`, `captureUncaught`, `exitOnUncaught`, `unhandledRejections`, `shutdownTimeoutMs`, `beforeSend`,
-`tags`, `debug`.
+`tags`, `extra`, `captureConsole`, `maxLogs`, `debug`.
 
-## Example
-`../scripts/example.sh` (from the repo root) creates an `example` project and runs [example/example.ts](example/example.ts):
-handled errors, an error with a `cause`, a message, `flush`, and with `--crash` an uncaught exception.
+## Where to get a DSN
+In the LightyErrors app: create a project ("New project"), then copy the DSN from the project's settings
+("Connect an app"). It looks like `https://<project-key>@errors.example.com/<project>`.
+
+## License
+MIT

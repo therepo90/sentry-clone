@@ -1,6 +1,6 @@
 # 0005. Svelte app, Astro landing page, one build; Mailpit back; torch logo
 
-- Status: Accepted (amends 0004)
+- Status: Accepted (amends 0004), amended by 0006
 - Date: 2026-10-18
 - Commit: this commit
 

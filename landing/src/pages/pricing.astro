@@ -2,32 +2,40 @@
 import Base from '../layouts/Base.astro';
 import Plans from '../components/Plans.astro';
 
-const rows: [string, string, string, string][] = [
-  ['Events per month', '5,000', '100,000', 'No limit'],
-  ['Projects', 'Unlimited', 'Unlimited', 'Unlimited'],
-  ['Stack traces and grouping', 'Yes', 'Yes', 'Yes'],
-  ['E-mail alerts on new issues', 'Yes', 'Yes', 'Yes'],
-  ['SMTP or HTTP mail API', 'Yes', 'Yes', 'Yes'],
-  ['Sentry-like client', 'Yes', 'Yes', 'Yes'],
-  ['Data location', 'Our server', 'Our server', 'Your server'],
-  ['Caprover deploy', '-', '-', 'Yes'],
-  ['Support', 'Community', 'Priority', 'Community'],
+const rows: [string, string, string][] = [
+  ['Events per month', '5,000', '100,000'],
+  ['Projects', 'Unlimited', 'Unlimited'],
+  ['Stack traces and grouping', 'Yes', 'Yes'],
+  ['Error context (extra) and app logs', 'Yes', 'Yes'],
+  ['E-mail alerts on new issues', 'Yes', 'Yes'],
+  ['Your own SMTP server', 'Yes', 'Yes'],
+  ['Sentry-like client', 'Yes', 'Yes'],
+  ['Support', 'Community', 'Priority'],
 ];
 
 const faq = [
   ['What is an event?', 'One reported error or message, for example one call to captureException. Repeats of the same error are separate events, but they are grouped into one issue and do not send more e-mails.'],
-  ['Is self-hosting really free?', 'Yes. The self-hosted version has every feature and no event limit. You pay for your own server, Postgres and CouchDB.'],
   ['Can I switch plans later?', 'Yes, at any time. Your projects, issues and DSNs stay the same.'],
-  ['Which mail services work?', 'Any SMTP server, or your own HTTP mail API that accepts { to, subject, body, pw } as JSON.'],
+  ['Who gets the alert e-mails?', 'The addresses you set once in Settings, for every project: one e-mail per new issue, and one when a resolved issue comes back.'],
 ];
 ---
 
-<Base title="Pricing - LightyErrors" description="Free: 5,000 events a month. Pro: 100,000 events a month for $10. Self-hosted: no limit.">
+<Base
+  title="Pricing - LightyErrors: Free and Pro error tracking plans"
+  description="LightyErrors pricing: Free with 5,000 events a month, Pro with 100,000 events a month for $10. Stack traces, grouping, context, logs and e-mail alerts in both."
+  jsonLd={[
+    {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+    },
+  ]}
+>
   <main>
     <section class="head">
       <div class="container">
         <h1>Pricing</h1>
-        <p class="lead">Very high limits from the first day. Free for 5,000 events a month, $10 a month for 100,000, or unlimited on your own server.</p>
+        <p class="lead">Very high limits from the first day. Free for 5,000 events a month, or Pro: 100,000 events for $10 a month.</p>
       </div>
     </section>
 
@@ -41,7 +49,7 @@ const faq = [
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Free</th><th scope="col">Pro</th><th scope="col">Self-hosted</th></tr>
+              <tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Free</th><th scope="col">Pro</th></tr>
             </thead>
             <tbody>
               {

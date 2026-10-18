@@ -1,14 +1,21 @@
 <script lang="ts">
   import BarChart from '../components/BarChart.svelte';
+  import NewProjectDialog from '../components/NewProjectDialog.svelte';
   import Loading from '../components/Loading.svelte';
   import ProjectMark from '../components/ProjectMark.svelte';
   import TimeAgo from '../components/TimeAgo.svelte';
   import { api } from '../lib/api.ts';
-  import type { Overview, Session } from '../lib/api.models.ts';
+  import type { Overview, Project, Session } from '../lib/api.models.ts';
   import { num } from '../lib/format.ts';
-  import { href, link } from '../lib/router.svelte.ts';
+  import { href, link, navigate } from '../lib/router.svelte.ts';
 
-  let { session }: { session: Session | null } = $props();
+  let { session, onChanged }: { session: Session | null; onChanged: () => void } = $props();
+  let dialog: NewProjectDialog | undefined = $state();
+
+  function created(project: Project): void {
+    onChanged();
+    navigate(href(`/projects/${encodeURIComponent(project.slug)}/settings?created=1`));
+  }
   let data = $state<Overview | null>(null);
   let error = $state<unknown>(null);
 
@@ -29,17 +36,18 @@
     <h1>Projects</h1>
     <p class="lede">Events per day over the last {session?.chartDays ?? 14} days.</p>
   </div>
+  <button class="btn primary" type="button" onclick={() => dialog?.open()}>New project</button>
 </div>
+
+<NewProjectDialog bind:this={dialog} onCreated={created} />
 
 {#if !data}
   <Loading {error} />
 {:else if data.projects.length === 0}
   <div class="empty-state">
     <h2>Create your first project</h2>
-    <p>A project is one application that reports errors. Create it with the admin API, then put its DSN into the client.</p>
-    <pre class="code">curl -X POST {session?.publicUrl ?? ''}/api/projects \
-  -H "Authorization: Bearer $API_SECRET" -H 'Content-Type: application/json' \
-  -d '&#123;"slug":"shop","name":"Shop","notifyEmails":["you@example.com"]&#125;'</pre>
+    <p>A project is one application that reports errors. Create it, then put its DSN into the client.</p>
+    <p class="cta"><button class="btn primary" type="button" onclick={() => dialog?.open()}>New project</button></p>
   </div>
 {:else}
   <div class="grid">
@@ -51,11 +59,10 @@
         </div>
         <BarChart series={daily} firstDay={session?.firstDay ?? 0} height={56} />
         <div class="stats">
-          <span><b>{num(totals.issues)}</b> {totals.issues === 1 ? 'issue' : 'issues'}</span>
+          <span><b>{num(totals.issues)}</b> open {totals.issues === 1 ? 'issue' : 'issues'}</span>
           <span><b>{num(totals.events)}</b> {totals.events === 1 ? 'event' : 'events'}</span>
           <span class="muted">{#if totals.lastSeen}last <TimeAgo at={totals.lastSeen} />{:else}no events yet{/if}</span>
         </div>
-        <div class="mail">{project.notifyEmails.length ? `Alerts to ${project.notifyEmails.join(', ')}` : 'No alert e-mails set'}</div>
       </a>
     {/each}
   </div>
@@ -63,6 +70,10 @@
 
 <style lang="scss">
   @use '../styles/tokens' as *;
+
+  .cta {
+    margin-top: 18px !important;
+  }
 
   .grid {
     display: grid;
@@ -120,13 +131,5 @@
       color: var(--ink);
       font-size: 16px;
     }
-  }
-
-  .mail {
-    font-size: 13px;
-    color: var(--muted);
-    border-top: 1px solid var(--line-2);
-    padding-top: 12px;
-    @include truncate;
   }
 </style>

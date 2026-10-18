@@ -7,11 +7,13 @@
   import ProjectMark from '../components/ProjectMark.svelte';
   import TimeAgo from '../components/TimeAgo.svelte';
   import { api } from '../lib/api.ts';
-  import { LEVELS, type IssueQuery, type ProjectPage, type Session } from '../lib/api.models.ts';
+  import { LEVELS, type IssueQuery, type IssueStatus, type IssueStatusFilter, type ProjectPage, type Session } from '../lib/api.models.ts';
   import { num, splitTitle } from '../lib/format.ts';
   import { href, link, navigate } from '../lib/router.svelte.ts';
 
-  let { slug, search, session }: { slug: string; search: string; session: Session | null } = $props();
+  let { slug, search, session, onChanged }: { slug: string; search: string; session: Session | null; onChanged: () => void } = $props();
+  let resolving = $state<string | null>(null);
+  let reload = $state(0);
   let data = $state<ProjectPage | null>(null);
   let error = $state<unknown>(null);
   let typed = $state<string | null>(null);
@@ -19,6 +21,7 @@
   // filters live in the URL (?q=&level=&sort=&page=), so they survive reloads and can be shared
   $effect(() => {
     const s = search;
+    void reload;
     let live = true;
     api.project(slug, s).then(
       (d) => {
@@ -34,14 +37,28 @@
   let base = $derived(href(`/projects/${encodeURIComponent(slug)}`));
 
   function urlFor(patch: Partial<IssueQuery>): string {
-    const q: IssueQuery = { q: '', level: '', sort: 'last', page: 1, ...(data?.query ?? {}), page: 1, ...patch };
+    const q: IssueQuery = { q: '', level: '', status: 'unresolved', sort: 'last', ...(data?.query ?? {}), page: 1, ...patch };
     const params = new URLSearchParams();
     if (q.q) params.set('q', q.q);
+    if (q.status !== 'unresolved') params.set('status', q.status);
     if (q.level) params.set('level', q.level);
     if (q.sort !== 'last') params.set('sort', q.sort);
     if (q.page > 1) params.set('page', String(q.page));
     const s = params.toString();
     return s ? `${base}?${s}` : base;
+  }
+
+  async function toggleStatus(issueId: string, status: IssueStatus): Promise<void> {
+    resolving = issueId;
+    try {
+      await api.setIssueStatus(issueId, status);
+      reload += 1;
+      onChanged();
+    } catch {
+      // the list stays as it is; the issue page shows errors in detail
+    } finally {
+      resolving = null;
+    }
   }
 
   function onSearch(e: SubmitEvent): void {
@@ -64,20 +81,21 @@
       <div>
         <h1>{p.name}</h1>
         <p class="lede">
-          {data.total}
-          {data.total === 1 ? 'issue' : 'issues'}{p.notifyEmails.length ? `, alerts to ${p.notifyEmails.join(', ')}` : ', no alert e-mails'}
+          {data.statusCounts.unresolved} open, {data.statusCounts.resolved} resolved
         </p>
       </div>
     </div>
+    <div class="head-actions">
+    <a class="btn" href={href(`/projects/${encodeURIComponent(p.slug)}/settings`)} use:link>Settings</a>
     <details class="connect">
       <summary class="btn">Connect an app</summary>
       <div class="pop">
         <span class="label">DSN</span>
-        <CopyField value={data.dsn} label="DSN" />
-        <pre class="code">import * as Lighty from 'lighty-errors-client';
+        <CopyField value={p.dsn} label="DSN" />
+        <pre class="code">import &#123; Lighty &#125; from 'lighty-errors-client';
 
-Lighty.init(&#123; dsn: '{data.dsn}' &#125;);
-try &#123; work(); &#125; catch (err) &#123; Lighty.captureException(err); &#125;
+Lighty.init(&#123; dsn: '{p.dsn}' &#125;);
+try &#123; work(); &#125; catch (err) &#123; Lighty.captureException(err, &#123; extra: &#123; orderId &#125; &#125;); &#125;
 await Lighty.flush(2000);</pre>
         <span class="label">Plain HTTP</span>
         <pre class="code">curl -X POST {session?.publicUrl ?? ''}/api/projects/{p.slug}/events \
@@ -85,7 +103,14 @@ await Lighty.flush(2000);</pre>
   -d '&#123;"exception":&#123;"type":"TypeError","value":"x is undefined"&#125;&#125;'</pre>
       </div>
     </details>
+    </div>
   </div>
+
+  <nav class="tabs" aria-label="Issue status">
+    {#each [['unresolved', 'Unresolved', data.statusCounts.unresolved], ['resolved', 'Resolved', data.statusCounts.resolved], ['all', 'All', data.total]] as [value, label, n] (value)}
+      <a class="tab" class:on={data.query.status === value} aria-current={data.query.status === value ? 'page' : undefined} href={urlFor({ status: value as IssueStatusFilter, level: '' })} use:link>{label} <span class="n">{n}</span></a>
+    {/each}
+  </nav>
 
   <form class="filters" onsubmit={onSearch} role="search">
     <input
@@ -115,6 +140,12 @@ await Lighty.flush(2000);</pre>
       {#if data.total === 0}
         <h2>No errors yet</h2>
         <p>Open "Connect an app", put the DSN into the client and call <code>Lighty.captureException(err)</code>.</p>
+      {:else if data.query.status === 'unresolved' && !data.query.q && !data.query.level}
+        <h2>All clear</h2>
+        <p>Every issue is resolved. If one comes back, it reopens here and you get an e-mail.</p>
+      {:else if data.query.status === 'resolved' && !data.query.q && !data.query.level}
+        <h2>Nothing resolved yet</h2>
+        <p>Resolve an issue once it is fixed; it moves here.</p>
       {:else}
         <h2>Nothing matches</h2>
         <p><a href={base} use:link onclick={() => (typed = null)}>Clear the filters</a> to see all {data.total} issues.</p>
@@ -135,11 +166,21 @@ await Lighty.flush(2000);</pre>
                 {#if issue.culprit}<code class="culprit">{issue.culprit}</code>{/if}
                 <span>first seen <TimeAgo at={stats.firstSeen} /></span>
                 <MailBadge status={issue.notification.status} />
+                {#if issue.status === 'resolved'}<span class="resolved">resolved</span>{:else if issue.regressions > 0}<span class="back" title="Came back after being resolved">back ×{issue.regressions}</span>{/if}
               </span>
             </a>
             <div class="chart"><BarChart series={daily} firstDay={session?.firstDay ?? 0} /></div>
             <div class="num"><b>{num(stats.count)}</b></div>
-            <div class="when"><TimeAgo at={stats.lastSeen} /></div>
+            <div class="when">
+              <TimeAgo at={stats.lastSeen} />
+              <button
+                type="button"
+                class="quick"
+                disabled={resolving === issue.issueId}
+                title={issue.status === 'resolved' ? 'Mark as unresolved' : 'Mark as resolved (done)'}
+                onclick={() => void toggleStatus(issue.issueId, issue.status === 'resolved' ? 'unresolved' : 'resolved')}
+              >{issue.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>
+            </div>
           </li>
         {/each}
       </ul>
@@ -156,6 +197,96 @@ await Lighty.flush(2000);</pre>
 
 <style lang="scss">
   @use '../styles/tokens' as *;
+
+  .head-actions {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 16px;
+  }
+
+  .tab {
+    padding: 8px 14px;
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 500;
+
+    &:hover {
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    &.on {
+      color: var(--ink);
+      border-bottom-color: var(--flame);
+      font-weight: 600;
+    }
+
+    .n {
+      color: var(--muted);
+      font-weight: 500;
+      margin-left: 4px;
+    }
+  }
+
+  .resolved,
+  .back {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
+
+  .resolved {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .back {
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+
+  .quick {
+    display: block;
+    margin: 4px 0 0 auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--paper);
+    padding: 2px 8px;
+    font: 500 12px var(--sans);
+    color: var(--ink-2);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+
+    &:hover {
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+
+    &:focus-visible {
+      opacity: 1;
+    }
+  }
+
+  .row:hover .quick {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .quick {
+      opacity: 1;
+    }
+  }
 
   .title {
     display: flex;

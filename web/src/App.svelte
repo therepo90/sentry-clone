@@ -1,50 +1,73 @@
 <script lang="ts">
+  import LoginPage from './components/LoginPage.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { api } from './lib/api.ts';
   import type { Session } from './lib/api.models.ts';
+  import { auth } from './lib/auth.svelte.ts';
   import { when } from './lib/format.ts';
   import { router } from './lib/router.svelte.ts';
   import IssuePage from './pages/IssuePage.svelte';
   import NotFound from './pages/NotFound.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
   import ProjectPage from './pages/ProjectPage.svelte';
+  import ProjectSettingsPage from './pages/ProjectSettingsPage.svelte';
   import QueuePage from './pages/QueuePage.svelte';
+  import SettingsPage from './pages/SettingsPage.svelte';
 
   let session = $state<Session | null>(null);
   let route = $derived(router.route);
+  /** Bumped after login and after changes that affect the sidebar (new project, resolve). */
+  let refresh = $state(0);
 
-  // refresh the sidebar (issue counts) on every navigation
+  // the sidebar (projects, open issue counts) reloads on every navigation
   $effect(() => {
     void router.pathname;
+    void refresh;
+    if (auth.loggedIn === false) return;
     api.session().then(
-      (s) => (session = s),
-      () => {}, // pages show the error; the sidebar keeps the last data
+      (s) => {
+        session = s;
+        auth.loggedIn = true;
+      },
+      () => {}, // 401 flips auth.loggedIn (login form); other errors are shown by the pages
     );
   });
+
+  const changed = () => (refresh += 1);
 </script>
 
-<div class="app">
-  <Sidebar {session} />
-  <main class="main">
-    <header class="topbar">
-      <span class="where">LightyErrors</span>
-      {#if session}<span class="updated" title={session.generatedAt}>Updated {when(session.generatedAt)}</span>{/if}
-    </header>
-    <div class="content">
-      {#if route.name === 'overview'}
-        <OverviewPage {session} />
-      {:else if route.name === 'project'}
-        {#key route.slug}<ProjectPage slug={route.slug} search={router.search} {session} />{/key}
-      {:else if route.name === 'issue'}
-        {#key route.issueId}<IssuePage issueId={route.issueId} search={router.search} {session} />{/key}
-      {:else if route.name === 'queue'}
-        <QueuePage />
-      {:else}
-        <NotFound />
-      {/if}
-    </div>
-  </main>
-</div>
+{#if auth.loggedIn === false}
+  <LoginPage onLoggedIn={changed} />
+{:else}
+  <div class="app">
+    <Sidebar {session} />
+    <main class="main">
+      <header class="topbar">
+        <span class="where">LightyErrors</span>
+        {#if session}<span class="updated" title={session.generatedAt}>Updated {when(session.generatedAt)}</span>{/if}
+      </header>
+      <div class="content">
+        {#if auth.loggedIn === null}
+          <!-- waiting for /session -->
+        {:else if route.name === 'overview'}
+          <OverviewPage {session} onChanged={changed} />
+        {:else if route.name === 'project'}
+          {#key route.slug}<ProjectPage slug={route.slug} search={router.search} {session} onChanged={changed} />{/key}
+        {:else if route.name === 'project-settings'}
+          {#key route.slug}<ProjectSettingsPage slug={route.slug} search={router.search} />{/key}
+        {:else if route.name === 'issue'}
+          {#key route.issueId}<IssuePage issueId={route.issueId} search={router.search} {session} onChanged={changed} />{/key}
+        {:else if route.name === 'settings'}
+          <SettingsPage />
+        {:else if route.name === 'queue'}
+          <QueuePage />
+        {:else}
+          <NotFound />
+        {/if}
+      </div>
+    </main>
+  </div>
+{/if}
 
 <style lang="scss">
   @use './styles/tokens' as *;

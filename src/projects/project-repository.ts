@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import { randomBytes } from 'node:crypto';
 import { TYPES } from '../di/types.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
-import type { CreateProjectInput, Project, ProjectDoc, UpdateProjectInput } from './projects.models.ts';
+import type { CreateProjectInput, Project, ProjectChanges, ProjectDoc } from './projects.models.ts';
 
 /** Projects in CouchDB (`project:<slug>`). */
 @injectable()
@@ -26,7 +26,6 @@ export class ProjectRepository {
       slug: input.slug,
       name: input.name,
       key: ProjectRepository.newKey(),
-      notifyEmails: input.notifyEmails,
       createdAt: now,
       updatedAt: now,
     };
@@ -44,11 +43,10 @@ export class ProjectRepository {
     return docs.filter((d) => d.type === 'project').map((d) => ProjectRepository.toProject(d));
   }
 
-  public async update(slug: string, input: UpdateProjectInput): Promise<Project | null> {
+  public async update(slug: string, changes: ProjectChanges): Promise<Project | null> {
     const doc = await this.couch.update<ProjectDoc>(ProjectRepository.docId(slug), (current) => ({
-      ...current,
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.notifyEmails !== undefined ? { notifyEmails: input.notifyEmails } : {}),
+      ...ProjectRepository.withoutLegacy(current),
+      name: changes.name,
       updatedAt: new Date().toISOString(),
     }));
     return doc ? ProjectRepository.toProject(doc) : null;
@@ -56,11 +54,17 @@ export class ProjectRepository {
 
   public async rotateKey(slug: string): Promise<Project | null> {
     const doc = await this.couch.update<ProjectDoc>(ProjectRepository.docId(slug), (current) => ({
-      ...current,
+      ...ProjectRepository.withoutLegacy(current),
       key: ProjectRepository.newKey(),
       updatedAt: new Date().toISOString(),
     }));
     return doc ? ProjectRepository.toProject(doc) : null;
+  }
+
+  /** Before 0.2 projects had their own recipients and mail delivery (now global, Settings > E-mail): dropped on write. */
+  private static withoutLegacy(doc: ProjectDoc): ProjectDoc {
+    const { notifyEmails: _emails, mail: _mail, ...rest } = doc as ProjectDoc & { notifyEmails?: unknown; mail?: unknown };
+    return rest;
   }
 
   private static newKey(): string {
@@ -72,7 +76,6 @@ export class ProjectRepository {
       slug: doc.slug,
       name: doc.name,
       key: doc.key,
-      notifyEmails: [...doc.notifyEmails],
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
     };

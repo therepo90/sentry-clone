@@ -10,6 +10,8 @@ export interface IngestJobData {
 /** Payload of a notify job. */
 export interface NotifyJobData {
   issueId: string;
+  /** Notification round (0 = first appearance); missing on jobs queued before rounds existed. */
+  round?: number;
 }
 
 /** A pg-boss job as the workers see it (decoupled from pg-boss types). */

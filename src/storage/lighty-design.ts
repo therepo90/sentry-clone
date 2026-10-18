@@ -9,7 +9,7 @@ export class LightyDesign {
   public static readonly NAME = 'lighty';
   /** key [projectSlug, issueId] -> _stats of receivedAtMs (count, min = first seen, max = last seen). */
   public static readonly ISSUE_STATS = 'issue_stats';
-  /** key projectSlug -> number of issues. */
+  /** key projectSlug -> number of unresolved issues. */
   public static readonly ISSUE_COUNTS = 'issue_counts';
   /** key [projectSlug, issueId, utcDay] -> events that day (utcDay = days since 1970-01-01, UTC). */
   public static readonly ISSUE_DAYS = 'issue_days';
@@ -28,7 +28,7 @@ export class LightyDesign {
           reduce: '_stats',
         },
         [LightyDesign.ISSUE_COUNTS]: {
-          map: "function (doc) { if (doc.type === 'issue') { emit(doc.projectSlug, null); } }",
+          map: "function (doc) { if (doc.type === 'issue' && doc.status !== 'resolved') { emit(doc.projectSlug, null); } }",
           reduce: '_count',
         },
         [LightyDesign.ISSUE_DAYS]: {

@@ -2,6 +2,19 @@ export const LEVELS = ['fatal', 'error', 'warning', 'info', 'debug'] as const;
 
 export type Level = (typeof LEVELS)[number];
 
+export const LOG_LEVELS = ['debug', 'log', 'info', 'warning', 'error'] as const;
+
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** One line of the app's log, kept in memory and sent with the next event (like Sentry's breadcrumbs). */
+export interface LogEntry {
+  timestamp: string;
+  level: LogLevel;
+  message: string;
+  /** Structured fields of the log line (JSON). */
+  data?: Record<string, unknown>;
+}
+
 export interface User {
   id?: string;
   email?: string;
@@ -19,6 +32,7 @@ export interface RequestInfo {
 export interface CaptureContext {
   level?: Level;
   tags?: Record<string, string | number | boolean>;
+  /** What this event is about: any JSON fields (order id, input, state...). Shown as "Context" on the event. */
   extra?: Record<string, unknown>;
   user?: User;
   /** Custom grouping: events with the same fingerprint end up in one issue. */
@@ -56,15 +70,22 @@ export interface LightyOptions {
   beforeSend?: (event: LightyEvent) => LightyEvent | null;
   /** Tags on every event. */
   tags?: Record<string, string>;
+  /** Context on every event (merged under setExtra/setContext and the capture's own extra). */
+  extra?: Record<string, unknown>;
+  /** Record console.debug/log/info/warn/error and send the recent lines with every event. Default true. */
+  captureConsole?: boolean;
+  /** How many recent log lines are kept and sent with an event. Default 100 (0 = none). */
+  maxLogs?: number;
   /** Log what the client does to the console. */
   debug?: boolean;
 }
 
-export interface ResolvedOptions extends Required<Omit<LightyOptions, 'beforeSend' | 'environment' | 'release' | 'serverName' | 'tags'>> {
+export interface ResolvedOptions extends Required<Omit<LightyOptions, 'beforeSend' | 'environment' | 'release' | 'serverName' | 'tags' | 'extra'>> {
   environment: string;
   release: string;
   serverName: string;
   tags: Record<string, string>;
+  extra: Record<string, unknown>;
   beforeSend: ((event: LightyEvent) => LightyEvent | null) | null;
 }
 
@@ -96,6 +117,8 @@ export interface LightyEvent {
   user?: Record<string, string>;
   extra?: Record<string, unknown>;
   request?: { method: string; url: string };
+  /** The app's recent log lines, oldest first. */
+  logs?: LogEntry[];
 }
 
 export interface BatchResult {

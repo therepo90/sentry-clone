@@ -1,6 +1,6 @@
 # 0004. LightyErrors: HTTP mail transport, client library, batch ingest, new dashboard
 
-- Status: Accepted (amends 0002 and 0003), amended by 0005
+- Status: Accepted (amends 0002 and 0003), amended by 0005, 0006
 - Date: 2026-10-18
 - Commit: this commit
 

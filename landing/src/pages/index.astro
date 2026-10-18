@@ -11,7 +11,7 @@ const features = [
   },
   {
     title: 'One e-mail per new error',
-    text: 'The first time an error appears, everyone on the project gets one e-mail. When it happens again, LightyErrors counts it and keeps quiet.',
+    text: 'The first time an error appears, your team gets one e-mail. When it happens again, LightyErrors counts it and keeps quiet.',
   },
   {
     title: 'Lightweight by design',
@@ -22,8 +22,8 @@ const features = [
     text: 'Stack traces contain user data and secrets. Keep them on your own server, behind your own login.',
   },
   {
-    title: 'Blazing fast ingest',
-    text: 'The API answers 202 in milliseconds and hands the work to a queue. Your app never waits for error reporting.',
+    title: 'Context and logs with every error',
+    text: 'Attach your own fields to every event or to one error, like Sentry\'s extra, and get the app\'s last log lines with it. You see what the error was about and what led up to it.',
   },
   {
     title: 'Nothing lost, nothing counted twice',
@@ -32,7 +32,26 @@ const features = [
 ];
 ---
 
-<Base title="LightyErrors - lightweight, self-hosted error tracking" description="A Sentry-like error tracker that runs on one small server: stack traces, issue grouping and one e-mail per new error. Self-hosted, Caprover-ready, 5,000 events a month free." dark>
+<Base
+  title="LightyErrors - lightweight, self-hosted error tracking (Sentry alternative)"
+  description="A lightweight, self-hosted Sentry alternative: readable stack traces, issue grouping, error context and logs, one e-mail per new error. Caprover-ready. 5,000 events a month free."
+  dark
+  jsonLd={[
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'LightyErrors',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Linux, Docker',
+      description: 'Lightweight, self-hosted error tracking with a Sentry-like client, issue grouping, context, logs and e-mail alerts.',
+      author: { '@type': 'Organization', name: 'RepoGamesStudio', url: 'https://therepo90.github.io/' },
+      offers: [
+        { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD', description: '5,000 events a month' },
+        { '@type': 'Offer', name: 'Pro', price: '10', priceCurrency: 'USD', description: '100,000 events a month' },
+      ],
+    },
+  ]}
+>
   <main>
     <section class="hero">
       <div class="glow" aria-hidden="true"></div>
@@ -47,7 +66,7 @@ const features = [
           <a class="btn primary" href="/app/">Start free</a>
           <a class="btn ghost" href="/pricing/">See pricing</a>
         </div>
-        <p class="fine">5,000 events a month free. No credit card. Or host it yourself with no limit.</p>
+        <p class="fine">5,000 events a month free. No credit card.</p>
         <div class="shot"><AppPreview /></div>
       </div>
     </section>
@@ -56,7 +75,7 @@ const features = [
       <div class="container facts-in">
         <div><b>5,000</b><span>events a month on the free plan</span></div>
         <div><b>1</b><span>process to run: API, app and workers</span></div>
-        <div><b>202</b><span>answered in milliseconds; the work happens in a queue</span></div>
+        <div><b>100</b><span>log lines and your own context with every error</span></div>
         <div><b>1 e-mail</b><span>per new error, never for repeats</span></div>
       </div>
     </section>
@@ -83,7 +102,8 @@ const features = [
           <h2>If you know Sentry, you already know the client.</h2>
           <p>
             <code>init</code>, <code>captureException</code>, <code>flush</code>. Events are batched and sent in the background, retried when
-            the network fails, and flushed before your process exits. Uncaught errors are reported automatically.
+            the network fails, and flushed before your process exits. Uncaught errors are reported automatically, with your
+            <code>extra</code> context and the recent <code>console</code> lines.
           </p>
           <ul>
             <li>No dependencies, uses <code>fetch</code></li>
@@ -92,18 +112,18 @@ const features = [
           </ul>
         </div>
         <pre class="code" aria-label="Client example"><span class="c">// npm i lighty-errors-client</span>
-<span class="k">import</span> * <span class="k">as</span> Lighty <span class="k">from</span> <span class="s">'lighty-errors-client'</span>;
+<span class="k">import</span> &#123; Lighty &#125; <span class="k">from</span> <span class="s">'lighty-errors-client'</span>;
 
 Lighty.<span class="f">init</span>(&#123;
   dsn: <span class="s">'https://3f9a…@errors.example.com/shop'</span>,
   environment: <span class="s">'production'</span>,
-  release: <span class="s">'shop@1.4.2'</span>,
+  extra: &#123; service: <span class="s">'shop-api'</span> &#125;,
 &#125;);
 
 <span class="k">try</span> &#123;
   <span class="f">checkout</span>(cart);
 &#125; <span class="k">catch</span> (err) &#123;
-  Lighty.<span class="f">captureException</span>(err, &#123; tags: &#123; step: <span class="s">'total'</span> &#125; &#125;);
+  Lighty.<span class="f">captureException</span>(err, &#123; extra: &#123; cartId: cart.id &#125; &#125;);
 &#125;
 
 <span class="k">await</span> Lighty.<span class="f">flush</span>(<span class="n">2000</span>);</pre>
@@ -124,7 +144,7 @@ Lighty.<span class="f">init</span>(&#123;
           </article>
           <article>
             <h3>HTTP mail API</h3>
-            <p>Already have a mail service? LightyErrors posts <code>&#123; to, subject, body, pw &#125;</code> as JSON, one request per recipient, and retries when it is down.</p>
+            <p>Already have a mail service? Point the server's configuration at it: LightyErrors posts <code>&#123; to, subject, body &#125;</code> as JSON, one request per recipient, and retries when it is down.</p>
           </article>
         </div>
       </div>
@@ -133,7 +153,7 @@ Lighty.<span class="f">init</span>(&#123;
     <section class="pricing">
       <div class="container">
         <h2>Simple pricing with very high limits.</h2>
-        <p class="lead">Start free with 5,000 events a month. Need more? 100,000 events for $10 a month, or host it yourself.</p>
+        <p class="lead">Start free with 5,000 events a month. Need more? Pro gives you 100,000 events for $10 a month.</p>
         <Plans compact />
         <p class="more"><a href="/pricing/">Compare the plans in detail</a></p>
       </div>

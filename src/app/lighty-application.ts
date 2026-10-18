@@ -3,7 +3,7 @@ import type { ApiServer } from '../api/api-server.ts';
 import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import type { Logger } from '../logging/logger.ts';
-import type { Mailer } from '../notify/notify.models.ts';
+import type { MailerPool } from '../notify/mailer-pool.ts';
 import type { QueueWorkers } from '../notify/queue-workers.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
@@ -24,7 +24,7 @@ export class LightyApplication implements RunnableApplication {
     @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.Logger) private readonly logger: Logger,
     @inject(TYPES.CouchClient) private readonly couch: CouchClient,
-    @inject(TYPES.Mailer) private readonly mailer: Mailer,
+    @inject(TYPES.MailerPool) private readonly mailers: MailerPool,
     @inject(TYPES.QueueService) private readonly queue: QueueService,
     @inject(TYPES.ApiServer) private readonly api: ApiServer,
     @inject(TYPES.QueueWorkers) private readonly workers: QueueWorkers,
@@ -39,11 +39,11 @@ export class LightyApplication implements RunnableApplication {
       publicUrl: config.api.publicUrl,
       postgres: config.queue.databaseUrl.replace(/\/\/([^:@/]+):[^@/]*@/, '//$1:***@'),
       couchdb: config.couch.url,
-      mail: config.mail.transport,
+      mailDefault: config.mail.defaults.transport,
     });
     await this.lifecycle.start([
       { start: () => this.lifecycle.retrying('couchdb init', () => this.couch.init([LightyDesign.doc()])), stop: async () => {} },
-      this.mailer,
+      this.mailers,
       this.queue,
       this.api,
       this.workers,

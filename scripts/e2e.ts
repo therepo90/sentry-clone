@@ -42,7 +42,11 @@ const bad = (msg: string) => {
 interface Project {
   slug: string;
   key: string;
-  notifyEmails: string[];
+}
+interface MailSettings {
+  recipients: string[];
+  smtp: { host: string; port: number; secure: boolean; user: string; from: string };
+  subjectPrefix: string;
 }
 interface Issue {
   issueId: string;
@@ -55,20 +59,25 @@ async function ensureProject(): Promise<Project> {
   const slug = env.E2E_PROJECT;
   const found = await api.get<Project>(`api/projects/${slug}`, { headers: admin });
   if (found.statusCode === 401) throw new Error('admin API answered 401 - API_SECRET in .env does not match the running app');
-  if (found.statusCode === 200) {
-    if (!found.body.notifyEmails.includes(env.E2E_NOTIFY_EMAIL)) {
-      const patched = await api.patch<Project>(`api/projects/${slug}`, { headers: admin, json: { notifyEmails: [env.E2E_NOTIFY_EMAIL] } });
-      if (patched.statusCode !== 200) throw new Error(`PATCH project: HTTP ${patched.statusCode}`);
-      return patched.body;
-    }
-    return found.body;
-  }
-  const created = await api.post<Project>('api/projects', {
-    headers: admin,
-    json: { slug, name: 'Self test', notifyEmails: [env.E2E_NOTIFY_EMAIL] },
-  });
+  if (found.statusCode === 200) return found.body;
+  const created = await api.post<Project>('api/projects', { headers: admin, json: { slug, name: 'Self test' } });
   if (created.statusCode !== 201) throw new Error(`POST /api/projects: HTTP ${created.statusCode} ${JSON.stringify(created.body)}`);
   return created.body;
+}
+
+/** Alert recipients are global (Settings > E-mail): make sure E2E_NOTIFY_EMAIL is one of them. */
+async function ensureRecipient(): Promise<string[]> {
+  const res = await api.get<MailSettings>('api/settings/mail', { headers: admin });
+  if (res.statusCode !== 200) throw new Error(`GET /api/settings/mail: HTTP ${res.statusCode}`);
+  const s = res.body;
+  if (s.recipients.includes(env.E2E_NOTIFY_EMAIL)) return s.recipients;
+  const { host, port, secure, user, from } = s.smtp; // no password = keep the stored one
+  const saved = await api.put<MailSettings>('api/settings/mail', {
+    headers: admin,
+    json: { recipients: [...s.recipients, env.E2E_NOTIFY_EMAIL], smtp: { host, port, secure, user, from }, subjectPrefix: s.subjectPrefix },
+  });
+  if (saved.statusCode !== 200) throw new Error(`PUT /api/settings/mail: HTTP ${saved.statusCode} ${JSON.stringify(saved.body)}`);
+  return saved.body.recipients;
 }
 
 async function report(project: Project, body: object): Promise<{ status: number; result: { eventId?: string; status?: string } }> {
@@ -109,7 +118,9 @@ async function main(): Promise<void> {
   ok(`app healthy at ${baseUrl}`);
 
   const project = await ensureProject();
-  ok(`project "${project.slug}" ready, e-mails go to ${project.notifyEmails.join(', ')}`);
+  const recipients = await ensureRecipient();
+  const expectedMails = 2 * recipients.length;
+  ok(`project "${project.slug}" ready, e-mails go to ${recipients.join(', ')}`);
 
   const runId = `run${Date.now().toString(36)}`;
   // the run id is part of the function name so every run creates new issues
@@ -154,20 +165,20 @@ async function main(): Promise<void> {
 
   if (env.MAIL_TRANSPORT === 'smtp' && env.E2E_MAILPIT_URL) {
     let n = 0;
-    for (let i = 0; i < 15 && n < 2; i++) {
+    for (let i = 0; i < 15 && n < expectedMails; i++) {
       n = await mailpitCount(runId);
-      if (n < 2) await sleep(1000);
+      if (n < expectedMails) await sleep(1000);
     }
     await sleep(3000); // a wrongly sent third mail (for the repeat) would arrive by now
     n = await mailpitCount(runId);
-    if (n === 2) ok(`Mailpit: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
-    else bad(`Mailpit: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_MAILPIT_URL})`);
+    if (n === expectedMails) ok(`Mailpit: exactly ${expectedMails} e-mails for this run (one per new issue and recipient, none for the repeat)`);
+    else bad(`Mailpit: expected ${expectedMails} e-mails for ${runId}, found ${n} (${env.E2E_MAILPIT_URL})`);
   } else if (env.MAIL_TRANSPORT === 'log') {
     await sleep(3000); // a wrongly sent third mail (for the repeat) would be logged by now
     const n = loggedMails(runId);
-    if (n === 2) ok(`app log: exactly 2 e-mails for this run (one per new issue, none for the repeat)`);
+    if (n === expectedMails) ok(`app log: exactly ${expectedMails} e-mails for this run (one per new issue and recipient, none for the repeat)`);
     else if (n < 0) say(`${env.E2E_APP_LOG} not found - e-mail count not checked`);
-    else bad(`app log: expected 2 e-mails for ${runId}, found ${n} (${env.E2E_APP_LOG})`);
+    else bad(`app log: expected ${expectedMails} e-mails for ${runId}, found ${n} (${env.E2E_APP_LOG})`);
   } else {
     say(`MAIL_TRANSPORT=${env.MAIL_TRANSPORT}: check the inbox of ${env.E2E_NOTIFY_EMAIL} - 2 e-mails mentioning ${runId}`);
   }

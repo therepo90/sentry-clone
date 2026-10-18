@@ -31,6 +31,8 @@ export interface BatchResponse {
 export interface IngestOutcome {
   issueId: string;
   newIssue: boolean;
+  /** The issue was resolved and this event brought it back. */
+  reopened: boolean;
   eventStored: boolean;
   notificationQueued: boolean;
 }

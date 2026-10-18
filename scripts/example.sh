@@ -15,7 +15,7 @@ step "1/4 project \"example\" (admin API, Bearer API_SECRET)"
 DSN=$(node --env-file-if-exists=.env --input-type=module -e "
   const base = process.argv[1], auth = { authorization: 'Bearer ' + process.env.API_SECRET, 'content-type': 'application/json' };
   let r = await fetch(base + '/api/projects/example', { headers: auth });
-  if (r.status === 404) r = await fetch(base + '/api/projects', { method: 'POST', headers: auth, body: JSON.stringify({ slug: 'example', name: 'Client example', notifyEmails: [process.env.E2E_NOTIFY_EMAIL || 'dev@example.com'] }) });
+  if (r.status === 404) r = await fetch(base + '/api/projects', { method: 'POST', headers: auth, body: JSON.stringify({ slug: 'example', name: 'Client example' }) });
   if (!r.ok) { console.error('admin API answered HTTP ' + r.status + ' ' + await r.text()); process.exit(1); }
   console.log((await r.json()).dsn);
 " "$API_URL") || { fail "cannot get the example project (is API_SECRET in .env the one the app runs with?)"; exit 1; }

@@ -1,58 +1,26 @@
-import { inject, injectable } from 'inversify';
 import nodemailer, { type Transporter } from 'nodemailer';
-import type { AppConfig } from '../config/config.models.ts';
-import { TYPES } from '../di/types.ts';
-import type { Logger } from '../logging/logger.ts';
 import { MailRejectedError } from './mail-rejected.error.ts';
-import type { MailMessage, Mailer, SentMail } from './notify.models.ts';
+import type { MailMessage, Mailer, SentMail, SmtpMailProfile } from './notify.models.ts';
 
-/** MAIL_TRANSPORT=smtp via nodemailer. SMTP 5xx for the recipient = rejected for good; everything else is retried. */
-@injectable()
+/** Transport smtp via nodemailer. SMTP 5xx = rejected for good; everything else is retried. Created by MailerPool. */
 export class SmtpMailer implements Mailer {
   public readonly transport = 'smtp' as const;
   private transporter: Transporter | null = null;
-  private readonly logger: Logger;
 
   public constructor(
-    @inject(TYPES.Config) private readonly config: AppConfig,
-    @inject(TYPES.Logger) logger: Logger,
-  ) {
-    this.logger = logger.child({ component: 'mailer', transport: 'smtp' });
-  }
+    private readonly profile: SmtpMailProfile,
+    private readonly timeoutMs: number,
+  ) {}
 
   /** connection + greeting + socket timeouts */
   public get maxSendMs(): number {
-    return 3 * this.config.mail.smtp.timeoutMs;
-  }
-
-  public async start(): Promise<void> {
-    const m = this.config.mail.smtp;
-    this.transporter = nodemailer.createTransport({
-      host: m.host,
-      port: m.port,
-      secure: m.secure,
-      ...(m.user ? { auth: { user: m.user, pass: m.password } } : {}),
-      connectionTimeout: m.timeoutMs,
-      greetingTimeout: m.timeoutMs,
-      socketTimeout: m.timeoutMs,
-    });
-    // Do not block startup on SMTP: e-mails wait in the queue until it works.
-    void this.transporter.verify().then(
-      () => this.logger.info('smtp reachable', { host: m.host, port: m.port }),
-      (err: unknown) => this.logger.warn('smtp not reachable yet (notifications will be retried)', { host: m.host, port: m.port, err }),
-    );
-  }
-
-  public async stop(): Promise<void> {
-    this.transporter?.close();
-    this.transporter = null;
+    return 3 * this.timeoutMs;
   }
 
   public async send(message: MailMessage): Promise<SentMail> {
-    if (!this.transporter) throw new Error('SMTP mailer not started');
     try {
-      const info = await this.transporter.sendMail({
-        from: this.config.mail.smtp.from,
+      const info = await this.connection().sendMail({
+        from: this.profile.from,
         to: message.to,
         subject: message.subject,
         text: message.text,
@@ -66,5 +34,27 @@ export class SmtpMailer implements Mailer {
       }
       throw err;
     }
+  }
+
+  public close(): void {
+    this.transporter?.close();
+    this.transporter = null;
+  }
+
+  /** nodemailer connects on the first send, not here. */
+  private connection(): Transporter {
+    if (!this.transporter) {
+      const p = this.profile;
+      this.transporter = nodemailer.createTransport({
+        host: p.host,
+        port: p.port,
+        secure: p.secure,
+        ...(p.user ? { auth: { user: p.user, pass: p.password } } : {}),
+        connectionTimeout: this.timeoutMs,
+        greetingTimeout: this.timeoutMs,
+        socketTimeout: this.timeoutMs,
+      });
+    }
+    return this.transporter;
   }
 }

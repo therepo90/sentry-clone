@@ -19,13 +19,15 @@ import { Fingerprinter } from '../issues/fingerprinter.ts';
 import { IssueRepository } from '../issues/issue-repository.ts';
 import { Logger } from '../logging/logger.ts';
 import { IssueMailComposer } from '../notify/issue-mail.composer.ts';
-import { MailerFactory } from '../notify/mailer.factory.ts';
-import type { Mailer } from '../notify/notify.models.ts';
+import { MailInputValidator } from '../notify/mail-input.validator.ts';
+import { MailSettingsService } from '../notify/mail-settings.service.ts';
+import { MailerPool } from '../notify/mailer-pool.ts';
 import { NotificationProcessor } from '../notify/notification-processor.ts';
 import { QueueWorkers } from '../notify/queue-workers.ts';
 import { ProjectInputValidator } from '../projects/project-input.validator.ts';
 import { ProjectKeyVerifier } from '../projects/project-key-verifier.ts';
 import { ProjectRepository } from '../projects/project-repository.ts';
+import { ProjectService } from '../projects/project-service.ts';
 import { QueueService } from '../queue/queue-service.ts';
 import { CouchClient } from '../storage/couch-client.ts';
 import { TYPES } from './types.ts';
@@ -44,16 +46,16 @@ export class ContainerBuilder {
     c.bind<ProjectRepository>(TYPES.ProjectRepository).to(ProjectRepository);
     c.bind<ProjectKeyVerifier>(TYPES.ProjectKeyVerifier).to(ProjectKeyVerifier);
     c.bind<ProjectInputValidator>(TYPES.ProjectInputValidator).to(ProjectInputValidator);
+    c.bind<ProjectService>(TYPES.ProjectService).to(ProjectService);
     c.bind<IssueRepository>(TYPES.IssueRepository).to(IssueRepository);
     c.bind<EventRepository>(TYPES.EventRepository).to(EventRepository);
     c.bind<Fingerprinter>(TYPES.Fingerprinter).to(Fingerprinter);
 
     c.bind<EventValidator>(TYPES.EventValidator).to(EventValidator);
     c.bind<IngestProcessor>(TYPES.IngestProcessor).to(IngestProcessor);
-    c.bind<MailerFactory>(TYPES.MailerFactory).to(MailerFactory);
-    c.bind<Mailer>(TYPES.Mailer)
-      .toDynamicValue((ctx) => ctx.get<MailerFactory>(TYPES.MailerFactory).create())
-      .inSingletonScope();
+    c.bind<MailerPool>(TYPES.MailerPool).to(MailerPool);
+    c.bind<MailInputValidator>(TYPES.MailInputValidator).to(MailInputValidator);
+    c.bind<MailSettingsService>(TYPES.MailSettingsService).to(MailSettingsService);
     c.bind<IssueMailComposer>(TYPES.IssueMailComposer).to(IssueMailComposer);
     c.bind<NotificationProcessor>(TYPES.NotificationProcessor).to(NotificationProcessor);
     c.bind<QueueWorkers>(TYPES.QueueWorkers).to(QueueWorkers);

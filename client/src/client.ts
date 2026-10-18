@@ -1,5 +1,5 @@
-import type { CaptureContext, LightyEvent, LightyOptions, Level, ResolvedOptions, User } from './client.models.js';
-import { LEVELS } from './client.models.js';
+import type { CaptureContext, LightyEvent, LightyOptions, Level, LogEntry, LogLevel, ResolvedOptions, User } from './client.models.js';
+import { LEVELS, LOG_LEVELS } from './client.models.js';
 import { parseDsn } from './dsn.js';
 import { HttpTransport } from './transport.js';
 
@@ -30,6 +30,17 @@ export class LightyClient {
   private static readonly MAX_TAGS = 50;
   private static readonly MAX_EXTRA_JSON = 32_000;
   private static readonly MAX_CAUSE_DEPTH = 3;
+  private static readonly MAX_LOG_MESSAGE = 1_000;
+  private static readonly MAX_LOG_DATA_JSON = 2_000;
+  /** All log lines of one event together. */
+  private static readonly MAX_LOGS_JSON = 32_000;
+  private static readonly CONSOLE_METHODS: [keyof Console & string, LogLevel][] = [
+    ['debug', 'debug'],
+    ['log', 'log'],
+    ['info', 'info'],
+    ['warn', 'warning'],
+    ['error', 'error'],
+  ];
 
   private readonly options: ResolvedOptions;
   private readonly transport: HttpTransport;
@@ -48,6 +59,10 @@ export class LightyClient {
     extra: {},
   };
   private readonly listeners: [string, (...args: unknown[]) => void][] = [];
+  private logs: LogEntry[] = [];
+  private logsJson = 0;
+  private readonly consoleOriginals: [string, unknown][] = [];
+  private inConsole = false;
 
   public constructor(options: LightyOptions) {
     this.options = {
@@ -66,14 +81,18 @@ export class LightyClient {
       shutdownTimeoutMs: Math.max(0, options.shutdownTimeoutMs ?? 2_000),
       beforeSend: options.beforeSend ?? null,
       tags: { ...(options.tags ?? {}) },
+      extra: { ...(options.extra ?? {}) },
+      captureConsole: options.captureConsole ?? true,
+      maxLogs: Math.max(0, Math.floor(options.maxLogs ?? 100)),
       debug: options.debug ?? false,
     };
     this.transport = new HttpTransport(parseDsn(options.dsn), this.options.requestTimeoutMs);
     this.batchLimit = this.options.maxBatchSize;
   }
 
-  /** Registers the Node process hooks (beforeExit flush, uncaught exceptions, unhandled rejections). */
+  /** Registers the console recorder and the Node process hooks (beforeExit flush, uncaught exceptions, unhandled rejections). */
   public install(): this {
+    if (this.options.enabled && this.options.captureConsole && this.options.maxLogs > 0) this.patchConsole();
     const proc = LightyClient.nodeProcess();
     if (!proc || !this.options.enabled) return this;
     this.listen(proc, 'beforeExit', () => this.onBeforeExit());
@@ -114,8 +133,48 @@ export class LightyClient {
     this.scope.user = user ? LightyClient.stringMap(user) : {};
   }
 
+  /** Context sent with every following event (shown as "Context" on the event page). */
   public setExtra(key: string, value: unknown): void {
     this.scope.extra[key] = value;
+  }
+
+  public setExtras(extras: Record<string, unknown>): void {
+    for (const [k, v] of Object.entries(extras)) this.setExtra(k, v);
+  }
+
+  /** A named group of context, e.g. setContext('order', { id, total }); null removes it. */
+  public setContext(name: string, context: Record<string, unknown> | null): void {
+    if (context === null) delete this.scope.extra[name];
+    else this.scope.extra[name] = context;
+  }
+
+  /**
+   * Add a line to the log sent with the next events - for your own logger (pino/winston hook) or important steps.
+   * console.* lines are recorded automatically (captureConsole).
+   */
+  public addLog(message: string, data?: Record<string, unknown>, level: LogLevel = 'info'): void {
+    if (this.options.maxLogs === 0 || this.closed) return;
+    const entry: LogEntry = {
+      timestamp: new Date().toISOString(),
+      level: LOG_LEVELS.includes(level) ? level : 'info',
+      message: LightyClient.cut(String(message), LightyClient.MAX_LOG_MESSAGE),
+    };
+    if (data && typeof data === 'object' && Object.keys(data).length) {
+      const json = LightyClient.json(data);
+      entry.data = json.length > LightyClient.MAX_LOG_DATA_JSON ? { truncated: true, preview: json.slice(0, 500) } : LightyClient.safeExtra(data);
+    }
+    this.logs.push(entry);
+    this.logsJson += LightyClient.json(entry).length;
+    while (this.logs.length > this.options.maxLogs || (this.logsJson > LightyClient.MAX_LOGS_JSON && this.logs.length > 1)) {
+      const dropped = this.logs.shift();
+      if (dropped) this.logsJson -= LightyClient.json(dropped).length;
+    }
+  }
+
+  /** Forget the recorded log lines. */
+  public clearLogs(): void {
+    this.logs = [];
+    this.logsJson = 0;
   }
 
   /** Events waiting to be sent (for tests and diagnostics). */
@@ -161,6 +220,7 @@ export class LightyClient {
     const flushed = await this.flush(timeoutMs);
     this.closed = true;
     this.clearTimer();
+    this.restoreConsole();
     const proc = LightyClient.nodeProcess();
     if (proc) for (const [event, listener] of this.listeners) proc.off(event, listener);
     this.listeners.length = 0;
@@ -289,6 +349,48 @@ export class LightyClient {
     });
   }
 
+  // ---------------------------------------------------------------- console recorder
+
+  private patchConsole(): void {
+    const target = (globalThis as unknown as { console?: Record<string, unknown> }).console;
+    if (!target) return;
+    for (const [method, level] of LightyClient.CONSOLE_METHODS) {
+      const original = target[method];
+      if (typeof original !== 'function') continue;
+      this.consoleOriginals.push([method, original]);
+      const record = (args: unknown[]) => {
+        if (this.inConsole) return;
+        this.inConsole = true;
+        try {
+          const text = args.map((a) => LightyClient.logText(a)).join(' ');
+          if (!text.startsWith('[lighty]')) this.addLog(text, undefined, level);
+        } catch {
+          // recording must never break the app's logging
+        } finally {
+          this.inConsole = false;
+        }
+      };
+      target[method] = function (this: unknown, ...args: unknown[]) {
+        record(args);
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      };
+    }
+  }
+
+  private restoreConsole(): void {
+    const target = (globalThis as unknown as { console?: Record<string, unknown> }).console;
+    if (target) for (const [method, original] of this.consoleOriginals) target[method] = original;
+    this.consoleOriginals.length = 0;
+  }
+
+  private static logText(value: unknown): string {
+    if (typeof value === 'string') return value;
+    if (value instanceof Error) return value.stack ?? `${value.name}: ${value.message}`;
+    if (value === undefined) return 'undefined';
+    if (typeof value === 'object' && value !== null) return LightyClient.cut(LightyClient.json(value), LightyClient.MAX_LOG_MESSAGE);
+    return String(value);
+  }
+
   private listen(proc: NodeProcessLike, event: string, listener: (...args: unknown[]) => void): void {
     proc.on(event, listener);
     this.listeners.push([event, listener]);
@@ -311,12 +413,13 @@ export class LightyClient {
     if (Object.keys(tags).length) event.tags = tags;
     const user = { ...this.scope.user, ...(context.user ? LightyClient.stringMap(context.user) : {}) };
     if (Object.keys(user).length) event.user = user;
-    const extra = { ...this.scope.extra, ...(context.extra ?? {}) };
+    const extra = { ...o.extra, ...this.scope.extra, ...(context.extra ?? {}) };
     if (Object.keys(extra).length) event.extra = LightyClient.safeExtra(extra);
     if (context.fingerprint?.length) {
       event.fingerprint = context.fingerprint.slice(0, 10).map((f) => LightyClient.cut(String(f), LightyClient.MAX_SHORT)).filter(Boolean);
     }
     if (context.request) event.request = { method: LightyClient.cut(context.request.method ?? '', 16), url: LightyClient.cut(context.request.url ?? '', 2_000) };
+    if (this.logs.length) event.logs = this.logs.map((l) => ({ ...l }));
     return event;
   }
 

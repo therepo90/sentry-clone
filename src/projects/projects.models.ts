@@ -7,8 +7,6 @@ export interface ProjectDoc extends CouchDoc {
   name: string;
   /** Ingest key: clients send it as `X-Project-Key` (or `Authorization: Bearer`). */
   key: string;
-  /** Who gets an e-mail when a new issue appears. */
-  notifyEmails: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -17,21 +15,25 @@ export interface Project {
   slug: string;
   name: string;
   key: string;
-  notifyEmails: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** A project as sent over HTTP, with its DSN. Alert recipients are global (Settings > E-mail). */
+export interface ProjectView extends Project {
+  dsn: string;
 }
 
 export interface CreateProjectInput {
   slug: string;
   name: string;
-  notifyEmails: string[];
 }
 
 export interface UpdateProjectInput {
-  name?: string;
-  notifyEmails?: string[];
+  name: string;
 }
+
+export type ProjectChanges = UpdateProjectInput;
 
 export interface CachedProject {
   project: Project | null;

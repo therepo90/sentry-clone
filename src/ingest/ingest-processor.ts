@@ -4,7 +4,7 @@ import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
 import { EventRepository } from '../issues/event-repository.ts';
 import type { Fingerprinter } from '../issues/fingerprinter.ts';
-import type { IssueRepository } from '../issues/issue-repository.ts';
+import { IssueRepository } from '../issues/issue-repository.ts';
 import type { EventDoc } from '../issues/issues.models.ts';
 import type { Logger } from '../logging/logger.ts';
 import type { QueueService } from '../queue/queue-service.ts';
@@ -18,7 +18,8 @@ import type { IngestOutcome } from './ingest.models.ts';
  * Every step is idempotent, so pg-boss may retry the job at any point:
  *  - issue and event are create-only documents with deterministic ids;
  *  - the notify job id is derived from the issue id, so pg-boss keeps at most one per issue;
- *  - an issue whose e-mail was sent (or skipped) never queues another one -> repeats send no e-mail.
+ *  - an issue whose e-mail was sent (or skipped) never queues another one -> repeats send no e-mail;
+ *  - an event received after the issue was resolved reopens it once and starts a new round (one more e-mail).
  */
 @injectable()
 export class IngestProcessor {
@@ -38,8 +39,9 @@ export class IngestProcessor {
     this.logger = logger.child({ component: 'ingest' });
   }
 
-  public static notifyJobId(issueId: string): string {
-    return uuidv5(issueId, IngestProcessor.NOTIFY_ID_NAMESPACE);
+  /** Round 0 keeps the original id (uuidv5 of the issue id); later rounds (the issue came back) get their own. */
+  public static notifyJobId(issueId: string, round = 0): string {
+    return uuidv5(round === 0 ? issueId : `${issueId}:${round}`, IngestProcessor.NOTIFY_ID_NAMESPACE);
   }
 
   public async handle(job: QueueJob<IngestJobData>): Promise<IngestOutcome> {
@@ -47,7 +49,16 @@ export class IngestProcessor {
     const fp = this.fingerprinter.compute(projectSlug, event);
 
     // 1) the issue first, so an event never points to an issue that does not exist
-    const { issue, created } = await this.issues.ensure(projectSlug, fp, event, receivedAt);
+    const ensured = await this.issues.ensure(projectSlug, fp, event, receivedAt);
+    let issue = ensured.issue;
+    let reopened = false;
+
+    // 1b) resolved before this event arrived -> the error is back: reopen, new notification round
+    if (!ensured.created && IssueRepository.statusOf(issue) === 'resolved' && issue.resolvedAt && receivedAt > issue.resolvedAt) {
+      const before = IssueRepository.notificationOf(issue).round;
+      issue = (await this.issues.reopenIfResolvedBefore(fp.issueId, receivedAt)) ?? issue;
+      reopened = IssueRepository.notificationOf(issue).round > before;
+    }
 
     // 2) the event; counts and first/last seen are derived from these documents
     const doc: EventDoc = {
@@ -61,14 +72,15 @@ export class IngestProcessor {
     };
     const eventStored = (await this.events.create(doc)) === 'created';
 
-    // 3) e-mail only for an issue that has not been notified yet
+    // 3) e-mail only while the current round has not been notified yet
     let notificationQueued = false;
-    if (issue.notification.status === 'pending') {
-      const data: NotifyJobData = { issueId: fp.issueId };
-      notificationQueued = (await this.queue.send(this.config.queue.notify, data, IngestProcessor.notifyJobId(fp.issueId))) !== null;
+    const n = IssueRepository.notificationOf(issue);
+    if (n.status === 'pending') {
+      const data: NotifyJobData = { issueId: fp.issueId, round: n.round };
+      notificationQueued = (await this.queue.send(this.config.queue.notify, data, IngestProcessor.notifyJobId(fp.issueId, n.round))) !== null;
     }
 
-    const outcome: IngestOutcome = { issueId: fp.issueId, newIssue: created, eventStored, notificationQueued };
+    const outcome: IngestOutcome = { issueId: fp.issueId, newIssue: ensured.created, reopened, eventStored, notificationQueued };
     this.logger.info('event processed', {
       project: projectSlug,
       eventId: event.eventId,

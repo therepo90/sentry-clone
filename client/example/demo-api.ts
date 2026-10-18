@@ -11,7 +11,7 @@
  * ./scripts/example.sh starts it and calls these for you.
  */
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import * as Lighty from '../src/index.ts';
+import { Lighty } from '../src/index.ts';
 
 const dsn = process.env.LIGHTY_DSN;
 if (!dsn) {
@@ -20,7 +20,15 @@ if (!dsn) {
 }
 const port = Number(process.env.DEMO_PORT ?? 4005);
 
-Lighty.init({ dsn, environment: 'demo', release: 'demo-api@1.0.0', serverName: 'demo-api', flushIntervalMs: 2_000, debug: true });
+Lighty.init({
+  dsn,
+  environment: 'demo',
+  release: 'demo-api@1.0.0',
+  serverName: 'demo-api',
+  flushIntervalMs: 2_000,
+  debug: true,
+  extra: { service: 'demo-api', port },
+});
 
 // ---------------------------------------------------------------- "business code" with real bugs
 
@@ -58,6 +66,7 @@ function orderTotal(order: Order): number {
 }
 
 async function callGateway(amount: number): Promise<never> {
+  Lighty.addLog('calling the payment gateway', { gateway: 'demo-pay', amount, timeoutMs: 3000 });
   await new Promise((r) => setTimeout(r, 20));
   throw new Error(`gateway timeout after 3000 ms (amount ${amount})`);
 }
@@ -98,6 +107,7 @@ const server = http.createServer(async (req, res) => {
   const route = routes.find(([m, p]) => m === req.method && p.test(url.pathname));
   if (!route) return send(res, 404, { error: 'Not found' });
   const [, pattern, name, handler] = route;
+  console.info(`${req.method} ${url.pathname} (route ${name}, user ${String(req.headers['x-user-id'] ?? 'anonymous')})`);
   try {
     const { status, body } = await handler(req, url.pathname.match(pattern)!.slice(1));
     send(res, status, body);
@@ -107,7 +117,7 @@ const server = http.createServer(async (req, res) => {
       tags: { route: name },
       request: { method: req.method ?? 'GET', url: `http://localhost:${port}${req.url ?? ''}` },
       user: { id: String(req.headers['x-user-id'] ?? 'anonymous') },
-      extra: { query: Object.fromEntries(url.searchParams) },
+      extra: { route: name, params: url.pathname.match(pattern)!.slice(1), query: Object.fromEntries(url.searchParams) },
     });
     const status = err instanceof PaymentError ? 502 : 500;
     console.log(`${req.method} ${url.pathname} -> ${status}, reported as ${eventId}`);

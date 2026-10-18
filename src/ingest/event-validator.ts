@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { HttpError } from '../api/http-error.ts';
 import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
-import { EVENT_LEVELS, type ReportedEvent } from '../issues/issues.models.ts';
+import { EVENT_LEVELS, LOG_LEVELS, type ReportedEvent } from '../issues/issues.models.ts';
 import type { EventCheck } from './ingest.models.ts';
 
 /**
@@ -18,6 +18,8 @@ export class EventValidator {
   private static readonly MAX_KEY = 64;
   private static readonly MAX_URL = 2_000;
   private static readonly MAX_FINGERPRINT_PARTS = 10;
+  private static readonly MAX_LOGS = 200;
+  private static readonly MAX_LOG_MESSAGE = 2_000;
 
   private readonly schema;
 
@@ -51,6 +53,18 @@ export class EventValidator {
         extra: z.record(z.string(), z.unknown()).optional(),
         request: z
           .object({ method: short.default(''), url: text(EventValidator.MAX_URL).default('') })
+          .optional(),
+        // the client's log before the event; unknown levels become "log", the newest lines are kept
+        logs: z
+          .array(
+            z.object({
+              timestamp: z.iso.datetime({ offset: true }).catch(() => new Date(0).toISOString()),
+              level: z.enum(LOG_LEVELS).catch('log'),
+              message: z.coerce.string().transform((s) => (s.length > EventValidator.MAX_LOG_MESSAGE ? s.slice(0, EventValidator.MAX_LOG_MESSAGE) : s)),
+              data: z.record(z.string(), z.unknown()).optional(),
+            }),
+          )
+          .transform((l) => l.slice(-EventValidator.MAX_LOGS))
           .optional(),
       })
       .refine((e) => Boolean(e.message?.trim()) || e.exception !== undefined, {
@@ -91,6 +105,7 @@ export class EventValidator {
         extra: e.extra ?? {},
         user: e.user ?? {},
         request: e.request ?? null,
+        logs: (e.logs ?? []).map((l) => ({ ...l, timestamp: new Date(l.timestamp).toISOString() })),
       },
     };
   }

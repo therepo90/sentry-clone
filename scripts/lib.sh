@@ -55,8 +55,16 @@ ensure_deps() {
 }
 
 # Build the Svelte app and the Astro landing page when they are missing (the API serves web/dist and landing/dist).
+# Builds web/ and landing/ when a build is missing or older than its sources (a stale SPA talks to a newer API).
+front_stale() {
+  local dist=$1; shift
+  [ ! -f "$dist" ] && return 0
+  [ -n "$(find "$@" -newer "$dist" -type f 2>/dev/null | head -n 1)" ]
+}
+
 ensure_front() {
-  if [ ! -f web/dist/index.html ] || [ ! -f landing/dist/index.html ]; then
+  if front_stale web/dist/index.html web/src web/index.html web/vite.config.ts web/public \
+    || front_stale landing/dist/index.html landing/src landing/astro.config.mjs landing/public; then
     info "building the app (web/) and the landing page (landing/)..."
     npm run -s build:front || { fail "front-end build failed (npm run build:front)"; exit 1; }
   fi

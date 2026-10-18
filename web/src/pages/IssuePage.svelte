@@ -7,13 +7,31 @@
   import StackTrace from '../components/StackTrace.svelte';
   import TimeAgo from '../components/TimeAgo.svelte';
   import { api } from '../lib/api.ts';
-  import type { IssuePage, Session } from '../lib/api.models.ts';
+  import type { IssuePage, IssueStatus, Session } from '../lib/api.models.ts';
+  import { errorMessage } from '../lib/forms.ts';
   import { num, splitTitle, when } from '../lib/format.ts';
   import { href, link } from '../lib/router.svelte.ts';
 
-  let { issueId, search, session }: { issueId: string; search: string; session: Session | null } = $props();
+  let { issueId, search, session, onChanged }: { issueId: string; search: string; session: Session | null; onChanged: () => void } = $props();
   let data = $state<IssuePage | null>(null);
   let error = $state<unknown>(null);
+  let busy = $state(false);
+  let actionError = $state('');
+
+  async function setStatus(status: IssueStatus): Promise<void> {
+    busy = true;
+    actionError = '';
+    try {
+      const page = await api.setIssueStatus(issueId, status);
+      // keep the event the user is looking at
+      data = data ? { ...data, issue: page.issue } : page;
+      onChanged();
+    } catch (err) {
+      actionError = errorMessage(err);
+    } finally {
+      busy = false;
+    }
+  }
 
   // ?event=<id> picks one of the recent events
   let eventId = $derived(new URLSearchParams(search).get('event'));
@@ -34,7 +52,20 @@
 
   let title = $derived(data ? splitTitle(data.issue.title) : ['', '']);
   let projectHref = $derived(data ? href(`/projects/${encodeURIComponent(data.issue.projectSlug)}`) : href('/'));
-  const mailText = { pending: 'Waiting in the notify queue.', sent: 'Sent', failed: 'Every recipient was rejected.', skipped: 'Not sent.' };
+  /** Log line time relative to the event: "-4.20 s". */
+  function before(lineAt: string, eventAt: string): string {
+    const ms = Date.parse(eventAt) - Date.parse(lineAt);
+    if (!Number.isFinite(ms)) return '';
+    if (ms < 1000) return `-${Math.max(0, ms)} ms`;
+    if (ms < 60_000) return `-${(ms / 1000).toFixed(2)} s`;
+    if (ms < 3_600_000) return `-${Math.round(ms / 60_000)} min`;
+    return `-${Math.round(ms / 3_600_000)} h`;
+  }
+
+  const isScalar = (v: unknown) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+  const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+
+  const mailText = { pending: 'Waiting in the notify queue.', sent: 'Sent', failed: 'Every recipient was rejected.', skipped: 'Not sent.' } as const;
 </script>
 
 <svelte:head><title>{data?.issue.title ?? 'Issue'} - LightyErrors</title></svelte:head>
@@ -54,9 +85,28 @@
   {@const n = i.notification}
   {@const ev = data.event}
   <header class="issue-head">
-    <div class="badges"><LevelBadge level={i.level} /><MailBadge status={n.status} /></div>
+    <div class="top">
+      <div class="badges">
+        <LevelBadge level={i.level} /><MailBadge status={n.status} />
+        {#if i.status === 'resolved'}<span class="state resolved">resolved {#if i.resolvedAt}<TimeAgo at={i.resolvedAt} />{/if}</span>{/if}
+        {#if i.regressions > 0}<span class="state back">came back {i.regressions === 1 ? 'once' : `${i.regressions} times`}</span>{/if}
+      </div>
+      {#if i.status === 'resolved'}
+        <button class="status-btn reopen" type="button" disabled={busy} onclick={() => void setStatus('unresolved')}>
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 10a6 6 0 1 0 2-4.5M4 3v3.5h3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          {busy ? 'Reopening…' : 'Reopen'}
+        </button>
+      {:else}
+        <button class="status-btn resolve" type="button" disabled={busy} onclick={() => void setStatus('resolved')}>
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+          {busy ? 'Resolving…' : 'Resolve'}
+        </button>
+      {/if}
+    </div>
+    {#if actionError}<p class="notice bad" role="alert">{actionError}</p>{/if}
     <h1><span class="type">{title[0]}</span>{#if title[1]}<span class="value">{title[1]}</span>{/if}</h1>
     {#if i.culprit}<code class="culprit">{i.culprit}</code>{/if}
+    {#if i.status === 'resolved'}<p class="resolved-note">Marked as done. If this error happens again, the issue reopens and the alert recipients get one e-mail.</p>{/if}
   </header>
 
   <div class="grid">
@@ -72,6 +122,18 @@
           </dl>
         </section>
 
+        {#if Object.keys(ev.extra).length}
+          <section class="panel context">
+            <h3>Context <span class="muted">what this event is about</span></h3>
+            <dl class="ctx">
+              {#each Object.entries(ev.extra) as [k, v] (k)}
+                <dt>{k}</dt>
+                <dd>{#if isScalar(v)}<span class="scalar" class:nil={v === null}>{v === null ? 'null' : String(v)}</span>{:else}<pre class="code wrap">{show(v)}</pre>{/if}</dd>
+              {/each}
+            </dl>
+          </section>
+        {/if}
+
         {#if ev.exception}
           <section class="panel">
             <h3>Exception</h3>
@@ -80,6 +142,22 @@
             {#if ev.exception.stacktrace}
               <details class="raw"><summary>Raw stack trace</summary><pre class="code">{ev.exception.stacktrace}</pre></details>
             {/if}
+          </section>
+        {/if}
+
+        {#if ev.logs?.length}
+          <section class="panel">
+            <h3>Log <span class="muted">{ev.logs.length} line{ev.logs.length === 1 ? '' : 's'} before the event</span></h3>
+            <ol class="log">
+              {#each ev.logs as l, n (n)}
+                <li class="lv-{l.level}">
+                  <span class="t" title={l.timestamp}>{before(l.timestamp, ev.timestamp)}</span>
+                  <span class="lv">{l.level}</span>
+                  <span class="msg">{l.message}{#if l.data}<span class="data">{JSON.stringify(l.data)}</span>{/if}</span>
+                </li>
+              {/each}
+              <li class="lv-event"><span class="t">0</span><span class="lv">event</span><span class="msg">{title[0]}{title[1] ? `: ${title[1]}` : ''}</span></li>
+            </ol>
           </section>
         {/if}
 
@@ -110,14 +188,6 @@
           </section>
         {/if}
 
-        {#if Object.keys(ev.extra).length}
-          <section class="panel">
-            <h3>Additional data</h3>
-            {#each Object.entries(ev.extra) as [k, v] (k)}
-              <div class="extra"><span class="k">{k}</span><pre class="code wrap">{typeof v === 'string' ? v : JSON.stringify(v, null, 2)}</pre></div>
-            {/each}
-          </section>
-        {/if}
       {:else}
         <section class="panel"><p class="muted">No event stored for this issue.</p></section>
       {/if}
@@ -170,7 +240,7 @@
         {#if n.deliveredTo.length}<p class="small">To {n.deliveredTo.join(', ')}</p>{/if}
         {#if n.rejected.length}<p class="small">Rejected: {n.rejected.join(', ')}</p>{/if}
         {#if n.reason}<p class="small muted">{n.reason}</p>{/if}
-        <p class="small muted">One e-mail per issue; later events are only counted.</p>
+        <p class="small muted">One e-mail per issue, and one more if it comes back after being resolved. Other repeats are only counted.</p>
       </section>
 
       <section class="panel details">
@@ -178,7 +248,7 @@
         <dl class="kv">
           <dt>Issue id</dt><dd><code>{i.issueId}</code></dd>
           <dt>Grouped by</dt><dd>{i.fingerprint[0] ?? ''} fingerprint</dd>
-          <dt>Raw data</dt><dd><a href="/api/issues/{encodeURIComponent(i.issueId)}" target="_blank">JSON</a>, <a href={data.couchDocUrl} target="_blank" rel="noopener">CouchDB</a></dd>
+          <dt>Raw data</dt><dd><a href="{href(`/api/issues/${encodeURIComponent(i.issueId)}`)}" target="_blank">JSON</a>, <a href={data.couchDocUrl} target="_blank" rel="noopener">CouchDB</a></dd>
         </dl>
       </section>
     </aside>
@@ -208,11 +278,42 @@
     }
   }
 
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+
   .badges {
     display: flex;
     gap: 8px;
     align-items: center;
-    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+
+  .state {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 9px;
+    border-radius: 999px;
+
+    &.resolved {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    &.back {
+      background: var(--warning-soft);
+      color: var(--warning);
+    }
+  }
+
+  .resolved-note {
+    margin-top: 12px;
+    font-size: 14px;
+    color: var(--ok);
   }
 
   .type {
@@ -378,13 +479,191 @@
     }
   }
 
-  .extra {
-    margin-bottom: 10px;
+  .status-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+    font: 650 16px/1 var(--sans);
+    padding: 13px 26px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition:
+      transform 0.08s,
+      box-shadow 0.15s,
+      background 0.15s;
 
-    .k {
-      font-size: 13px;
-      font-weight: 600;
+    &:disabled {
+      opacity: 0.6;
+      cursor: progress;
+    }
+
+    &:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    &.resolve {
+      background: var(--ok);
+      color: #fff;
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.25) inset,
+        0 6px 18px -6px var(--ok);
+
+      &:hover:not(:disabled) {
+        filter: brightness(1.07);
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.25) inset,
+          0 10px 24px -8px var(--ok);
+      }
+    }
+
+    &.reopen {
+      background: #fff;
+      color: var(--ink);
+      border-color: var(--line);
+
+      &:hover:not(:disabled) {
+        background: var(--canvas);
+      }
+    }
+
+    @include narrow {
+      padding: 11px 18px;
+      font-size: 15px;
+    }
+  }
+
+  .context {
+    border-left: 3px solid var(--cobalt);
+  }
+
+  .ctx {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 8px 20px;
+    margin: 0;
+    font-size: 14px;
+    align-items: baseline;
+
+    dt {
+      font: 600 13px var(--mono);
       color: var(--ink-2);
+    }
+
+    dd {
+      margin: 0;
+      min-width: 0;
+    }
+
+    pre {
+      margin: 0;
+      font-size: 12.5px;
+    }
+
+    @include narrow {
+      grid-template-columns: 1fr;
+      gap: 2px;
+
+      dd {
+        margin-bottom: 8px;
+      }
+    }
+  }
+
+  .scalar {
+    font-family: var(--mono);
+    font-size: 13px;
+    word-break: break-word;
+
+    &.nil {
+      color: var(--muted);
+      font-style: italic;
+    }
+  }
+
+  .log {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font: 12.5px/1.5 var(--mono);
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    overflow: hidden;
+    max-height: 460px;
+    overflow-y: auto;
+
+    li {
+      display: grid;
+      grid-template-columns: 72px 64px minmax(0, 1fr);
+      gap: 10px;
+      padding: 5px 12px;
+      border-top: 1px solid var(--line-2);
+
+      &:first-child {
+        border-top: 0;
+      }
+    }
+
+    .t {
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .lv {
+      text-transform: uppercase;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      padding-top: 1px;
+    }
+
+    .msg {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .data {
+      display: block;
+      color: var(--ink-2);
+      opacity: 0.8;
+    }
+
+    .lv-warning {
+      background: var(--warning-soft);
+
+      .lv {
+        color: var(--warning);
+      }
+    }
+
+    .lv-error {
+      background: var(--error-soft);
+
+      .lv {
+        color: var(--error);
+      }
+    }
+
+    .lv-event {
+      background: var(--ink);
+      color: #fff;
+
+      .t,
+      .lv {
+        color: rgba(255, 255, 255, 0.7);
+      }
+    }
+
+    @include narrow {
+      li {
+        grid-template-columns: 56px minmax(0, 1fr);
+      }
+
+      .lv {
+        display: none;
+      }
     }
   }
 
