@@ -1,6 +1,6 @@
 {
   "name": "lighty-errors-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Error reporting client for LightyErrors (lightweight, self-hosted error tracking) with a Sentry-like API: init, captureException, captureMessage, flush. Batches events, retries with backoff, flushes before the process exits. No dependencies.",
   "keywords": [
     "error-tracking",
@@ -20,7 +20,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
