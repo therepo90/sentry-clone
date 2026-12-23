@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-23 – docs: README with a screenshot, MIT license
+
+### Added
+- README: a screenshot of the app, the list of technologies and a Security section.
+- MIT license for the whole repository (the client library already had it).
+
 ## 2026-12-23 – feat: secure by default (ADR 0008)
 
 ### Added
