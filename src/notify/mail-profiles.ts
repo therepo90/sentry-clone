@@ -9,15 +9,19 @@ export class MailProfiles {
     return { ...rest, passwordSet: password !== '' };
   }
 
-  /** An empty or missing password keeps the current one (the app never sees stored secrets). */
+  /**
+   * An empty or missing password keeps the current one (the app never sees stored secrets), but only for the same
+   * host: otherwise anyone in the app could read the password by pointing the settings at a server of their own.
+   */
   public static mergeSmtp(input: SmtpSettingsInput, current: SmtpMailProfile | null): SmtpMailProfile {
+    const sameHost = current !== null && input.host.trim().toLowerCase() === current.host.trim().toLowerCase();
     return {
       host: input.host,
       port: input.port,
       secure: input.secure,
       user: input.user,
       from: input.from,
-      password: input.password || current?.password || '',
+      password: input.password || (sameHost ? current.password : ''),
     };
   }
 

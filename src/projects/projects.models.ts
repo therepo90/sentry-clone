@@ -36,6 +36,6 @@ export interface UpdateProjectInput {
 export type ProjectChanges = UpdateProjectInput;
 
 export interface CachedProject {
-  project: Project | null;
+  project: Project;
   fetchedAt: number;
 }

@@ -1,5 +1,6 @@
 # Default: only the dependencies (what ./scripts/deps.sh starts). The app runs on the host
-# (./scripts/app.sh) and reaches them via the published ports on localhost.
+# (./scripts/app.sh) and reaches them via the published ports. They have default passwords, so the ports are
+# published on 127.0.0.1 only: other machines in the network cannot reach them.
 #   Postgres  -> localhost:5433 (pg-boss queue; 5433 so it does not clash with a local Postgres)
 #   CouchDB   -> localhost:5984 (projects, issues, events; UI: http://localhost:5984/_utils)
 #   Mailpit   -> SMTP localhost:1025, UI http://localhost:8025 (catches every e-mail in dev, MAIL_TRANSPORT=smtp)
@@ -15,7 +16,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lighty}
       POSTGRES_DB: ${POSTGRES_DB:-lighty}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -31,7 +32,7 @@ services:
       COUCHDB_USER: ${COUCHDB_USER:-admin}
       COUCHDB_PASSWORD: ${COUCHDB_PASSWORD:-admin}
     ports:
-      - "${COUCHDB_PORT:-5984}:5984"
+      - "127.0.0.1:${COUCHDB_PORT:-5984}:5984"
     volumes:
       - couchdata:/opt/couchdb/data
     healthcheck:
@@ -45,8 +46,8 @@ services:
     image: axllent/mailpit:latest
     restart: unless-stopped
     ports:
-      - "${MAILPIT_SMTP_PORT:-1025}:1025"
-      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
 
   app:
     build: .
@@ -58,6 +59,7 @@ services:
         required: false
     environment:
       PORT: 3000
+      LISTEN_HOST: 0.0.0.0 # inside the container; the port is published on this machine only
       PUBLIC_URL: http://localhost:${API_PORT:-3000}
       DATABASE_URL: postgres://${POSTGRES_USER:-lighty}:${POSTGRES_PASSWORD:-lighty}@postgres:5432/${POSTGRES_DB:-lighty}
       COUCHDB_URL: http://couchdb:5984
@@ -68,7 +70,7 @@ services:
       MAIL_UI_URL: http://localhost:${MAILPIT_UI_PORT:-8025}
       PID_FILE: ""
     ports:
-      - "${API_PORT:-3000}:3000"
+      - "127.0.0.1:${API_PORT:-3000}:3000"
     depends_on:
       postgres:
         condition: service_healthy

@@ -7,7 +7,7 @@ exec > >(tee selftest.log) 2>&1
 
 started=$(date +%s)
 echo "${B}LightyErrors self test${N} · $(date)"
-info "1) dependencies in docker  2) app (API + workers) on this machine  3) typecheck  4) report errors over HTTP + check grouping and e-mails  5) client example  6) summary"
+info "1) dependencies in docker  2) app (API + workers) on this machine  3) typecheck + unit tests  4) report errors over HTTP + check grouping and e-mails  5) client example  6) summary"
 
 step "1/6 dependencies: Postgres (queues) + CouchDB (data) + Mailpit (e-mail)"
 ./scripts/deps.sh || { fail "dependencies did not start"; exit 1; }
@@ -15,11 +15,13 @@ step "1/6 dependencies: Postgres (queues) + CouchDB (data) + Mailpit (e-mail)"
 step "2/6 application: HTTP API + dashboard + queue workers, one process"
 ./scripts/app.sh --bg || { fail "app did not start, see $APP_LOG"; exit 1; }
 
-step "3/6 typecheck (tsc --noEmit)"
+step "3/6 typecheck (tsc --noEmit) + unit tests (npm test)"
 if npm run -s typecheck; then ok "types OK"; else warn "typecheck failed (app still runs via tsx) - see above"; fi
+if npm test; then ok "unit tests OK"; else fail "unit tests failed - see above"; tests_failed=1; fi
 
 step "4/6 report errors: POST /api/projects/:slug/events -> worker -> issues + e-mails"
 E2E_APP_LOG="$APP_LOG" node --env-file-if-exists=.env --import tsx scripts/e2e.ts; rc=$?
+[ -z "${tests_failed:-}" ] || rc=1
 
 step "5/6 client example: Lighty.init(dsn), captureException, flush, uncaught crash"
 ./scripts/example.sh || rc=1

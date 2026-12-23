@@ -7,9 +7,6 @@
 ensure_node >/dev/null
 EX=examples/external
 
-LIGHTY_DSN=https://PROJECT_KEY@lighty.idontknowhatimdoing.com/example
-LIGHTY_URL=https://lighty.idontknowhatimdoing.com
-
 TARGET=${LIGHTY_URL:-$API_URL}
 TARGET=${TARGET%/}
 

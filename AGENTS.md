@@ -80,7 +80,7 @@ each) report errors over HTTP, usually through the **client library** in `client
 validates and enqueues (**pg-boss**); a worker groups events into **issues** by fingerprint and stores everything in
 **CouchDB**; the first event of a new issue triggers **one e-mail per alert recipient** (one global list, Settings),
 repeats are only counted. Issues can be **resolved**; one that comes back reopens and mails once more. The **app**
-(`web/`, Svelte 5 + SCSS, at `/app`, open by default; `APP_LOGIN=true` adds a login form + session cookie) shows projects, issues, events and the queues from
+(`web/`, Svelte 5 + SCSS, at `/app`, login form + session cookie; `APP_LOGIN=false` opens it) shows projects, issues, events and the queues from
 JSON under `/app/api`, creates projects and edits Settings: alert recipients and an optional SMTP server (the HTTP mail
 service and "log" exist only in `.env`). Events carry the client's context (`extra`) and log lines (`logs`). The **landing page + pricing** (`landing/`, Astro + SCSS) is at `/`.
 One process serves all of it, deployed with **Caprover** (Dockerfile + captain-definition).
@@ -99,7 +99,7 @@ operator ── /api/* admin (Bearer API_SECRET) · /app (Svelte) + /app/api/* (
 Decisions and reasons: `docs/adr/` — read the index before larger changes.
 
 ## Stack
-API: Node 26 · TypeScript · inversify · zod · Express 5 · pg-boss 10 (Postgres 14+) · CouchDB 3 · got · nodemailer · uuid · tsx.
+API: Node 26 · TypeScript · inversify · zod · Express 5 (helmet, express-rate-limit) · pg-boss 10 (Postgres 14+) · CouchDB 3 · got · nodemailer · uuid · tsx.
 App (`web/`): Svelte 5 (runes) · Vite · SCSS (sass) · no router/state libraries. Landing (`landing/`): Astro · SCSS.
 npm workspaces: `client`, `web`, `landing` - one `npm install` at the root.
 Dev dependencies in docker: Postgres (:5433), CouchDB (:5984), Mailpit (SMTP :1025, UI :8025; `MAIL_TRANSPORT=smtp`).
@@ -115,7 +115,8 @@ nvm use
 ./scripts/app.sh --bg          #    ...in background (app.log); ./scripts/app.sh stop
 ./scripts/report.sh <slug> <key> ["msg"]   # 3) HTTP client: report one error with curl               (npm run report)
 ./scripts/example.sh           #    client examples: example.ts, demo-api.ts (captureException), crash  (npm run example)
-./selftest.sh                  # all of the above + typecheck + scripts/e2e.ts + examples           (npm run selftest)
+npm test                       # unit tests (node:test, no docker); npm run test:file -- <path> for one file
+./selftest.sh                  # all of the above + typecheck + unit tests + scripts/e2e.ts + examples           (npm run selftest)
 npm run dev:web:mock           # the app on mock data, no API needed (http://localhost:5173/app/)
 npm run dev:web                # the app with hot reload against a running API (proxy /app/api -> :3000)
 npm run dev:landing            # the landing page (http://localhost:4321/)
@@ -151,7 +152,8 @@ src/
   dashboard/                   DashboardService (JSON for the app), dashboard.models.ts (mirrored in web/), StackParser
   api/                         ApiServer, IngestController (+batch, CORS), AdminController, AppApiController (/app/api:
                                login, projects, settings, resolve), StaticSitesController (/app SPA + landing),
-                               Health/Metrics, AuthGuard (Bearer, session cookie, Basic)
+                               Health/Metrics, AuthGuard (Bearer, session cookie, Basic), RateLimits, SecurityHeaders
+  testing/                     fakes for tests (FakeCouchClient, FakeQueueService) and TestApp (the real API on a random port)
 web/                           the app: Svelte 5 + Vite + SCSS. src/lib (api.models.ts, http-api, mock-api, auth, router,
                                forms, format), src/components (Sidebar, LoginPage, NewProjectDialog, SmtpForm,
                                TestMail, StackTrace, BarChart, Torch...), src/pages (Overview, Project, ProjectSettings,
@@ -168,7 +170,7 @@ docs/adr/                      architecture decision records
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| `POST` | `/api/projects/:slug/events` | `X-Project-Key` (or `Bearer <key>`) | one event → `202 { eventId, status: queued\|duplicate }`; 400, 401, 413, 503 = retry |
+| `POST` | `/api/projects/:slug/events` | `X-Project-Key` (or `Bearer <key>`) | one event → `202 { eventId, status: queued\|duplicate }`; 400, 401, 413; 429, 503 = retry |
 | `POST` | `/api/projects/:slug/events/batch` | `X-Project-Key` | `{ events: [...] }` (≤ `INGEST_MAX_BATCH`) → `202 { accepted, invalid, results: [{ index, status, eventId?, errors? }] }` |
 | `POST` | `/api/projects` | Bearer `API_SECRET` | `{ slug, name? }` → `201` project incl. `key` and `dsn`; 409 exists |
 | `GET` | `/api/projects`, `/api/projects/:slug` | Bearer | incl. `dsn` |
@@ -185,7 +187,8 @@ docs/adr/                      architecture decision records
 | `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&status=unresolved\|resolved\|all&sort=&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | session | JSON for the app |
 | `GET` | `/app/*` | open | the app shell (web/dist, index.html for client routes; no data); `/dashboard*` redirects here |
 | `GET` | `/`, `/pricing/` | open | landing page (landing/dist) |
-| `GET` | `/health`, `/metrics` | open | Postgres + CouchDB; memory + jobs per queue/state |
+| `GET` | `/health` | open | Postgres + CouchDB |
+| `GET` | `/metrics` | session, Basic or Bearer | memory + jobs per queue/state |
 
 Ingest routes send CORS headers (`*`) so browsers can report. DSN: `<scheme>://<key>@<host>[/base]/<slug>` (from `PUBLIC_URL`).
 Event body: `{ eventId?, timestamp?, level?: fatal|error|warning|info|debug, message?, exception?: { type, value?, stacktrace? },
@@ -213,11 +216,11 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
 6. **Multi-project:** every document carries `projectSlug`; the issue id hashes the slug. Project keys are compared in
    constant time; unknown project and wrong key look the same (401).
 7. **Expiry > work** for ingest (`INGEST_EXPIRE_SEC` ≥ 4 CouchDB timeouts, zod-enforced).
-8. Admin API needs `API_SECRET`. `/app/api` is open unless `APP_LOGIN=true` (default false - the owner wants no login;
-   the app must then sit on a private network or behind a proxy). With `APP_LOGIN=true` it needs the session cookie
+8. Admin API needs `API_SECRET`. `/app/api` needs a login unless `APP_LOGIN=false` (only for a private
+   network). The login is the session cookie
    (HMAC of the expiry, key derived from the credentials) or Basic auth, answers 401 without `WWW-Authenticate` (the app shows its login form - browser Basic
    prompts lost their credentials whenever another path answered 401). It always accepts writes only as JSON. The app
-   never links to Bearer-protected `/api/*`. `/health`, `/metrics`, the landing page and the app shell expose no data.
+   never links to Bearer-protected `/api/*`. `/metrics` needs the app's login or Bearer `API_SECRET`. `/health`, the landing page and the app shell expose no data.
    The app renders data only through Svelte's escaping (never `{@html}` with event data).
 9. Fingerprint = client `fingerprint`, else exception type + top `FINGERPRINT_FRAMES` frames without line/column numbers,
    query strings and hashes, else type + message with numbers/ids replaced. Changing it regroups future events (ADR).
@@ -241,6 +244,11 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
     message ≤ 2000 chars, unknown levels → `log`, bad times normalized - never reject an event for its log). The
     client caps them (`maxLogs` 100, ~32 KB) and never records its own `[lighty]` console lines. The issue page's
     recent-events list omits logs.
+15. **Secure by default (ADR 0008).** Every router that checks a secret mounts `RateLimits.failedLogins()` before the
+    guard (one shared counter). `X-Forwarded-For` counts only with `TRUST_PROXY_HOPS`. The example `API_SECRET` works
+    only on localhost and must stay equal in `.env.example` and `config.schema.ts` (tested). A stored secret is never
+    sent to a host it was not entered for. The CSP allows scripts from this server only: no inline scripts, no CDNs.
+    Unknown projects are never answered from the cache during an outage (503, not 401: the client drops events on 401).
 
 ## Checks specific to this app
 - `./selftest.sh` ends with `✔ self test succeeded` (grouping, duplicate eventId, exactly 2 logged e-mails, example run + crash).
@@ -250,5 +258,5 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
 - Touched client/? `npm run client:build` and `./scripts/example.sh`; check the crash run exits 1 and its event arrives.
 - Touched web/? `npm run check:web`, `npm run dev:web:mock` (every page, narrow window too: login, new project, project
   settings, settings, resolve), `npm run build`.
-- Touched auth? Log in, click every link on the issue page (incl. "JSON"), make sure the app stays logged in.
+- Touched auth, limits or headers? `npm test`; log in, click every link on the issue page (incl. "JSON"), make sure the app stays logged in.
 - Touched landing/? `npm run dev:landing`, `npm run build`.

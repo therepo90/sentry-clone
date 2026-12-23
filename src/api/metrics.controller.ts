@@ -4,17 +4,24 @@ import { freemem, totalmem } from 'node:os';
 import { TYPES } from '../di/types.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { Controller, MetricsResponse } from './api.models.ts';
+import type { AuthGuard } from './auth-guard.ts';
+import type { RateLimits } from './rate-limits.ts';
 
-/** GET /metrics — memory of the process and jobs per queue/state. */
+/** GET /metrics — memory of the process and jobs per queue/state. For users of the app and Bearer API_SECRET. */
 @injectable()
 export class MetricsController implements Controller {
   public readonly basePath = '/metrics';
   private static readonly MB = 1024 * 1024;
 
-  public constructor(@inject(TYPES.QueueService) private readonly queue: QueueService) {}
+  public constructor(
+    @inject(TYPES.QueueService) private readonly queue: QueueService,
+    @inject(TYPES.AuthGuard) private readonly guard: AuthGuard,
+    @inject(TYPES.RateLimits) private readonly limits: RateLimits,
+  ) {}
 
   public router(): Router {
     const r = Router();
+    r.use(this.limits.failedLogins(), this.guard.appOrBearer());
     r.get('/', async (_req, res) => res.json(await this.collect()));
     return r;
   }

@@ -11,7 +11,7 @@ COPY client/package.json client/
 COPY web/package.json web/
 COPY landing/package.json landing/
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
-COPY tsconfig.json ./
+COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY scripts ./scripts
 COPY client ./client

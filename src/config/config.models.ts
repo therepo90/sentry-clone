@@ -17,6 +17,10 @@ export interface RequestLogSettings {
 
 export interface ApiSettings {
   port: number;
+  /** Interface to listen on; empty = all of them. Only this machine while API_SECRET is the example one. */
+  listenHost: string;
+  /** How many proxies in front of the app may set X-Forwarded-For (0 = ignore the header; Caprover: 1). */
+  trustProxyHops: number;
   /** Address of this app as seen by people (links in e-mails and the dashboard), no trailing slash. */
   publicUrl: string;
   bodyLimit: string;
@@ -25,16 +29,25 @@ export interface ApiSettings {
   requestLog: RequestLogSettings;
   /** Max events in one POST /api/projects/:slug/events/batch. */
   maxBatchEvents: number;
+  /** Reporting requests one IP address may send per minute (429 above); 0 = no limit. */
+  ingestMaxRequestsPerMin: number;
   /** How long a project (and its key) is cached by the ingest endpoint. */
   projectCacheSec: number;
+  /** How many unknown project names are remembered, so made-up names cannot fill the memory. */
+  unknownProjectCacheMax: number;
 }
 
 export interface DashboardSettings {
   /** Login of the app (/app): the login form, or HTTP Basic auth for scripts calling /app/api. */
   user: string;
   password: string;
-  /** APP_LOGIN: false (default) = the app is open to anyone who can reach it; true = login form + session cookie. */
+  /** APP_LOGIN: true (default) = login form + session cookie; false = the app is open to anyone who can reach it. */
   loginRequired: boolean;
+  /** Failed logins of one IP address within the window before it gets 429 (login form, Basic and Bearer together). */
+  loginMaxFailures: number;
+  loginWindowSec: number;
+  /** Every failed login form answer waits this long. */
+  loginFailedDelayMs: number;
   /** How long a login lasts (session cookie). */
   sessionTtlHours: number;
   pageSize: number;

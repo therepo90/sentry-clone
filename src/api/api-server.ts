@@ -1,6 +1,6 @@
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { inject, injectable } from 'inversify';
-import type { Server } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import type { Startable } from '../app/app.models.ts';
 import type { AppConfig } from '../config/config.models.ts';
 import { TYPES } from '../di/types.ts';
@@ -14,6 +14,7 @@ import { HttpError } from './http-error.ts';
 import type { IngestController } from './ingest.controller.ts';
 import type { MetricsController } from './metrics.controller.ts';
 import type { RequestLogger } from './request-logger.ts';
+import type { SecurityHeaders } from './security-headers.ts';
 
 /** Express app: mounts controllers, maps errors to JSON. */
 @injectable()
@@ -24,6 +25,7 @@ export class ApiServer implements Startable {
   public constructor(
     @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.RequestLogger) private readonly requestLogger: RequestLogger,
+    @inject(TYPES.SecurityHeaders) private readonly securityHeaders: SecurityHeaders,
     @inject(TYPES.IngestController) private readonly ingest: IngestController,
     @inject(TYPES.AdminController) private readonly admin: AdminController,
     @inject(TYPES.AppApiController) private readonly appApi: AppApiController,
@@ -37,14 +39,14 @@ export class ApiServer implements Startable {
 
   public async start(): Promise<void> {
     const app = this.createApp();
-    const port = this.config.api.port;
+    const { port, listenHost } = this.config.api;
     this.server = await new Promise<Server>((resolve, reject) => {
-      const server = app.listen(port, () => resolve(server));
+      const server = createServer(app).listen({ port, ...(listenHost ? { host: listenHost } : {}) }, () => resolve(server));
       server.once('error', (err: NodeJS.ErrnoException) =>
         reject(err.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use (another instance or an old container?)`) : err),
       );
     });
-    this.logger.info('api listening', { port, app: `${this.config.api.publicUrl}/app/`, landing: `${this.config.api.publicUrl}/` });
+    this.logger.info('api listening', { port, host: listenHost || 'all interfaces', app: `${this.config.api.publicUrl}/app/`, landing: `${this.config.api.publicUrl}/` });
   }
 
   public async stop(): Promise<void> {
@@ -53,9 +55,12 @@ export class ApiServer implements Startable {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  private createApp(): Express {
+  /** The app without a port (tests put it on a random one). */
+  public createApp(): Express {
     const app = express();
     app.disable('x-powered-by');
+    app.set('trust proxy', this.config.api.trustProxyHops);
+    app.use(this.securityHeaders.middleware());
     app.use(this.requestLogger.middleware());
     app.use(express.json({ limit: this.config.api.bodyLimit }));
 

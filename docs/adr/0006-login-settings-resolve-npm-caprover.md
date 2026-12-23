@@ -1,6 +1,6 @@
 # 0006. Login with a session, projects and e-mail settings in the app, resolving issues, client on npm
 
-- Status: Accepted (amends 0002, 0004, 0005)
+- Status: Accepted (amends 0002, 0004, 0005) (amended by 0008)
 - Date: 2026-10-18
 - Commit: this commit
 

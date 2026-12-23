@@ -9,11 +9,14 @@ import type { CachedProject, Project } from './projects.models.ts';
 /**
  * Checks ingest keys. Projects are cached for PROJECT_CACHE_SEC so ingest does not hit CouchDB on every
  * event, and a stale entry is used when CouchDB is unreachable, so known projects keep reporting
- * (into the queue) during a CouchDB outage.
+ * (into the queue) during a CouchDB outage. Unknown names are remembered too (briefly, at most
+ * UNKNOWN_PROJECT_CACHE_MAX), but never used as a fallback: during an outage they get 503 and the client retries.
  */
 @injectable()
 export class ProjectKeyVerifier {
   private readonly cache = new Map<string, CachedProject>();
+  /** Unknown slug -> when CouchDB said so, oldest first. */
+  private readonly unknown = new Map<string, number>();
   private readonly logger: Logger;
 
   public constructor(
@@ -35,21 +38,37 @@ export class ProjectKeyVerifier {
    * rejected at once). Replacing instead of deleting keeps the stale fallback for CouchDB outages.
    */
   public remember(project: Project): void {
+    this.unknown.delete(project.slug);
     this.cache.set(project.slug, { project, fetchedAt: Date.now() });
   }
 
   private async lookup(slug: string): Promise<Project | null> {
     const cached = this.cache.get(slug);
-    if (cached && Date.now() - cached.fetchedAt < this.config.api.projectCacheSec * 1000) return cached.project;
+    if (cached && this.isFresh(cached.fetchedAt)) return cached.project;
+    const unknownAt = this.unknown.get(slug);
+    if (unknownAt !== undefined && this.isFresh(unknownAt)) return null;
     try {
       const project = await this.projects.get(slug);
-      this.cache.set(slug, { project, fetchedAt: Date.now() });
+      if (project) this.remember(project);
+      else this.rememberUnknown(slug);
       return project;
     } catch (err) {
       if (!cached) throw err;
       this.logger.warn('couchdb unavailable, using cached project', { slug, err });
       return cached.project;
     }
+  }
+
+  private rememberUnknown(slug: string): void {
+    this.cache.delete(slug);
+    this.unknown.delete(slug); // re-inserted at the end: the newest
+    this.unknown.set(slug, Date.now());
+    const oldest = this.unknown.keys().next();
+    if (this.unknown.size > this.config.api.unknownProjectCacheMax && !oldest.done) this.unknown.delete(oldest.value);
+  }
+
+  private isFresh(fetchedAt: number): boolean {
+    return Date.now() - fetchedAt < this.config.api.projectCacheSec * 1000;
   }
 
   /** Constant-time comparison so a key cannot be guessed byte by byte from response timings. */

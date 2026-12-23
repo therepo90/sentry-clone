@@ -12,6 +12,7 @@ import type { ProjectService } from '../projects/project-service.ts';
 import type { AuthGuard } from './auth-guard.ts';
 import type { Controller } from './api.models.ts';
 import { HttpError } from './http-error.ts';
+import type { RateLimits } from './rate-limits.ts';
 
 /**
  * Admin JSON API for scripts (Bearer API_SECRET): projects and their issues. The app has the same actions under /app/api.
@@ -26,6 +27,7 @@ export class AdminController implements Controller {
   public constructor(
     @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.AuthGuard) private readonly guard: AuthGuard,
+    @inject(TYPES.RateLimits) private readonly limits: RateLimits,
     @inject(TYPES.ProjectService) private readonly projects: ProjectService,
     @inject(TYPES.ProjectInputValidator) private readonly validator: ProjectInputValidator,
     @inject(TYPES.IssueRepository) private readonly issues: IssueRepository,
@@ -36,7 +38,7 @@ export class AdminController implements Controller {
 
   public router(): Router {
     const r = Router();
-    r.use(this.guard.bearer());
+    r.use(this.limits.failedLogins(), this.guard.bearer());
 
     r.get('/settings/mail', async (_req, res) => {
       res.json(await this.mail.view());

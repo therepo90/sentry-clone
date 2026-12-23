@@ -23,6 +23,8 @@ export const TYPES = {
   StackParser: Symbol.for('StackParser'),
   AuthGuard: Symbol.for('AuthGuard'),
   RequestLogger: Symbol.for('RequestLogger'),
+  RateLimits: Symbol.for('RateLimits'),
+  SecurityHeaders: Symbol.for('SecurityHeaders'),
   IngestController: Symbol.for('IngestController'),
   AdminController: Symbol.for('AdminController'),
   AppApiController: Symbol.for('AppApiController'),

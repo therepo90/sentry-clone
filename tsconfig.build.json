@@ -1,0 +1,5 @@
+{
+  // What the docker image runs: without the tests and their fakes.
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "dist", "client/dist", "src/**/*.test.ts", "src/testing"]
+}

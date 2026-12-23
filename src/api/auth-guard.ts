@@ -6,7 +6,7 @@ import { TYPES } from '../di/types.ts';
 
 /**
  * Admin API (/api/projects...): `Authorization: Bearer <API_SECRET>`.
- * The app (/app/api): open unless APP_LOGIN=true; then a session cookie set by the login form, or HTTP Basic auth
+ * The app (/app/api): unless APP_LOGIN=false, a session cookie set by the login form, or HTTP Basic auth
  * (scripts, curl) with DASHBOARD_USER / DASHBOARD_PASSWORD (default password = API_SECRET).
  *
  * The session is a signed cookie `<expiresAtMs>.<hmac>`; the key is derived from the credentials, so changing the
@@ -26,8 +26,7 @@ export class AuthGuard {
 
   public bearer(): RequestHandler {
     return (req: Request, res: Response, next: NextFunction) => {
-      const [scheme, value = ''] = (req.headers.authorization ?? '').split(' ', 2);
-      if (scheme?.toLowerCase() === 'bearer' && AuthGuard.same(value.trim(), this.config.api.adminSecret)) return next();
+      if (this.hasBearer(req)) return next();
       res.status(401).json({ error: 'Unauthorized: send Authorization: Bearer <API_SECRET>' });
     };
   }
@@ -35,8 +34,16 @@ export class AuthGuard {
   /** APP_LOGIN=false: everyone. Otherwise session cookie or Basic auth; 401 JSON for the rest. */
   public app(): RequestHandler {
     return (req: Request, res: Response, next: NextFunction) => {
-      if (!this.config.dashboard.loginRequired || this.hasSession(req) || this.hasBasic(req)) return next();
+      if (this.isAppUser(req)) return next();
       res.status(401).json({ error: 'Login required' });
+    };
+  }
+
+  /** People with access to the app, and scripts with API_SECRET (monitoring): /metrics. */
+  public appOrBearer(): RequestHandler {
+    return (req: Request, res: Response, next: NextFunction) => {
+      if (this.hasBearer(req) || this.isAppUser(req)) return next();
+      res.status(401).json({ error: 'Unauthorized: log in to the app or send Authorization: Bearer <API_SECRET>' });
     };
   }
 
@@ -61,6 +68,15 @@ export class AuthGuard {
 
   public clearSessionCookie(res: Response): void {
     res.clearCookie(AuthGuard.COOKIE, { path: '/' });
+  }
+
+  private isAppUser(req: Request): boolean {
+    return !this.config.dashboard.loginRequired || this.hasSession(req) || this.hasBasic(req);
+  }
+
+  private hasBearer(req: Request): boolean {
+    const [scheme, value = ''] = (req.headers.authorization ?? '').split(' ', 2);
+    return scheme?.toLowerCase() === 'bearer' && AuthGuard.same(value.trim(), this.config.api.adminSecret);
   }
 
   private hasSession(req: Request): boolean {

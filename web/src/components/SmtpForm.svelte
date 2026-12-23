@@ -5,7 +5,7 @@
 
   /**
    * The SMTP server alerts go through. An empty host = the server's own delivery (its configuration).
-   * The password is never sent to the browser; an empty password field keeps the stored one.
+   * The password is never sent to the browser; an empty password field keeps the stored one, but only for the same host.
    */
   let {
     value = $bindable(),
@@ -20,6 +20,8 @@
   } = $props();
 
   const err = (path: string) => problemsFor(problems, `smtp.${path}`);
+  const sameHost = $derived(value.host.trim().toLowerCase() === (stored?.host ?? '').trim().toLowerCase());
+  const passwordHint = $derived(!stored?.passwordSet ? '' : sameHost ? 'saved - leave empty to keep' : 'new host - enter the password again');
   const id = (name: string) => `${idPrefix}-${name}`;
 </script>
 
@@ -52,7 +54,7 @@
       class:invalid={err('password').length}
       type="password"
       bind:value={value.password}
-      placeholder={stored?.passwordSet ? 'saved - leave empty to keep' : ''}
+      placeholder={passwordHint}
       autocomplete="new-password"
     />
     {#each err('password') as m (m)}<span class="error">Enter {m}.</span>{/each}

@@ -18,6 +18,7 @@ const env = z
     PORT: z.coerce.number().int().positive().default(3000),
     API_URL: z.string().optional(),
     API_SECRET: z.string().min(1),
+    APP_LOGIN: z.stringbool().default(true),
     E2E_PROJECT: z.string().default('selftest'),
     E2E_NOTIFY_EMAIL: z.email().default('dev@example.com'),
     E2E_TIMEOUT_SEC: z.coerce.number().int().positive().default(60),
@@ -116,6 +117,16 @@ async function main(): Promise<void> {
   const health = await api.get('health');
   if (health.statusCode !== 200) throw new Error(`app not healthy at ${baseUrl}/health: HTTP ${health.statusCode} ${JSON.stringify(health.body)}`);
   ok(`app healthy at ${baseUrl}`);
+
+  const metrics = await api.get('metrics', { headers: admin });
+  if (metrics.statusCode === 200) ok('/metrics with API_SECRET: 200');
+  else bad(`/metrics with API_SECRET: expected 200, got ${metrics.statusCode}`);
+  const metricsWrong = await api.get('metrics', { headers: { authorization: 'Bearer wrong' } });
+  if (!env.APP_LOGIN) say('APP_LOGIN=false: the app and /metrics are open, not checked');
+  else if (metricsWrong.statusCode === 401) ok('/metrics with a wrong secret: 401');
+  else bad(`/metrics with a wrong secret: expected 401, got ${metricsWrong.statusCode}`);
+  if (health.headers['content-security-policy']) ok('security headers present');
+  else bad('security headers missing');
 
   const project = await ensureProject();
   const recipients = await ensureRecipient();

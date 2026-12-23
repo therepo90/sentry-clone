@@ -1,0 +1,26 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
+
+## 2026-12-23 – feat: secure by default (ADR 0008)
+
+### Added
+- Limit of failed logins: after 10 wrong passwords in 15 minutes an address has to wait.
+- Limit of reported events: 600 requests a minute per address; the client library waits and sends the rest later.
+- Security headers on every page and answer.
+- Unit tests (`npm test`), also part of the self test.
+
+### Changed
+- The app asks for a login by default. `APP_LOGIN=false` switches it off.
+- `/metrics` needs a login or `API_SECRET`.
+- The example `API_SECRET` works only on localhost.
+- The databases and Mailpit from docker compose can be reached only from this machine.
+- A new SMTP host in Settings needs the password again.
+- Behind Caprover set `TRUST_PROXY_HOPS=1`, so the limits count each visitor separately.
+
+### Fixed
+- Events of a project created during a database outage were dropped; now the client retries them.
+- Made-up project names could fill the server's memory.
+
+### Removed
+- The address and project key of a real server from `scripts/example-external.sh`.

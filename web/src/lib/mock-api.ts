@@ -399,7 +399,7 @@ export class MockApi implements Api {
 
   public async saveMailSettings(input: MailSettingsInput): Promise<MailSettings> {
     await delay(null);
-    const passwordSet = Boolean(input.smtp.password) || (mailSettings.smtp.passwordSet && input.smtp.host !== '');
+    const passwordSet = Boolean(input.smtp.password) || (mailSettings.smtp.passwordSet && input.smtp.host.trim().toLowerCase() === mailSettings.smtp.host.toLowerCase());
     const problems = mailProblems(input, passwordSet);
     if (problems.length) throw new ApiError(400, 'E-mail settings are incomplete', problems);
     const { password: _pw, ...smtp } = input.smtp;

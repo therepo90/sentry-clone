@@ -30,6 +30,13 @@ const sqlIdentifier = z.string().regex(/^[a-z_][a-z0-9_]*$/, 'must be a lowercas
 const queueName = z.string().regex(/^[a-z][a-z0-9_-]*$/, 'lowercase letters, digits, "-" and "_"');
 const noTrailingSlash = (v: string) => v.replace(/\/+$/, '');
 
+const LOOPBACK = '127.0.0.1';
+const LOCAL_HOSTS = ['localhost', LOOPBACK, '[::1]'];
+/** The value in .env.example: public, so good enough only for this machine. */
+const SAMPLE_SECRET = 'dev-secret-change-me-in-production';
+/** "<...>" copied from caprover.env.example without filling it in. */
+const isPlaceholder = (v: string) => v.startsWith('<') && v.endsWith('>');
+
 export const envSchema = z
   .object({
     LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
@@ -40,18 +47,26 @@ export const envSchema = z
     PID_FILE: z.string().default(''),
 
     PORT: positiveInt(3000),
+    // empty = every interface, or only this machine while API_SECRET is the example one
+    LISTEN_HOST: z.string().default(''),
+    TRUST_PROXY_HOPS: int(0),
     PUBLIC_URL: z.url().optional(),
     API_BODY_LIMIT: z.string().regex(/^\d+(b|kb|mb)$/i, 'e.g. 1mb').default('1mb'),
     INGEST_MAX_BATCH: positiveInt(100),
+    INGEST_MAX_REQUESTS_PER_MIN: int(600),
     API_SECRET: z.string().min(16, 'set API_SECRET to a random string of at least 16 characters (e.g. openssl rand -hex 32)'),
     API_LOG_REQUESTS: flag(true),
     API_LOG_SKIP: csv('/health,/metrics'),
     PROJECT_CACHE_SEC: int(30),
+    UNKNOWN_PROJECT_CACHE_MAX: positiveInt(1_000),
 
     DASHBOARD_USER: z.string().min(1).default('admin'),
     // empty = use API_SECRET as the dashboard password
     DASHBOARD_PASSWORD: z.string().default(''),
-    APP_LOGIN: flag(false),
+    APP_LOGIN: flag(true),
+    LOGIN_MAX_FAILURES: positiveInt(10),
+    LOGIN_WINDOW_SEC: positiveInt(900),
+    LOGIN_FAILED_DELAY_MS: int(600),
     SESSION_TTL_HOURS: positiveInt(168),
     DASHBOARD_PAGE_SIZE: positiveInt(100),
     DASHBOARD_EVENTS_PER_ISSUE: positiveInt(20),
@@ -118,6 +133,16 @@ export const envSchema = z
     if (env.INGEST_QUEUE === env.NOTIFY_QUEUE) {
       ctx.addIssue({ code: 'custom', path: ['NOTIFY_QUEUE'], message: 'must differ from INGEST_QUEUE' });
     }
+    for (const name of ['API_SECRET', 'DASHBOARD_PASSWORD'] as const) {
+      if (isPlaceholder(env[name])) ctx.addIssue({ code: 'custom', path: [name], message: 'still the placeholder from the example, set your own value' });
+    }
+    if (env.API_SECRET === SAMPLE_SECRET && env.PUBLIC_URL && !LOCAL_HOSTS.includes(new URL(env.PUBLIC_URL).hostname)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['API_SECRET'],
+        message: 'the example value works only with PUBLIC_URL on localhost, generate your own (openssl rand -hex 32)',
+      });
+    }
     if (env.DASHBOARD_PASSWORD && env.DASHBOARD_PASSWORD.length < 8) {
       ctx.addIssue({ code: 'custom', path: ['DASHBOARD_PASSWORD'], message: 'must be at least 8 characters (or empty = API_SECRET)' });
     }
@@ -154,17 +179,24 @@ export const envSchema = z
       },
       api: {
         port: env.PORT,
+        listenHost: env.LISTEN_HOST || (env.API_SECRET === SAMPLE_SECRET ? LOOPBACK : ''),
+        trustProxyHops: env.TRUST_PROXY_HOPS,
         publicUrl: noTrailingSlash(env.PUBLIC_URL ?? `http://localhost:${env.PORT}`),
         bodyLimit: env.API_BODY_LIMIT,
         adminSecret: env.API_SECRET,
         requestLog: { enabled: env.API_LOG_REQUESTS, skipPaths: env.API_LOG_SKIP },
         maxBatchEvents: env.INGEST_MAX_BATCH,
+        ingestMaxRequestsPerMin: env.INGEST_MAX_REQUESTS_PER_MIN,
         projectCacheSec: env.PROJECT_CACHE_SEC,
+        unknownProjectCacheMax: env.UNKNOWN_PROJECT_CACHE_MAX,
       },
       dashboard: {
         user: env.DASHBOARD_USER,
         password: env.DASHBOARD_PASSWORD || env.API_SECRET,
         loginRequired: env.APP_LOGIN,
+        loginMaxFailures: env.LOGIN_MAX_FAILURES,
+        loginWindowSec: env.LOGIN_WINDOW_SEC,
+        loginFailedDelayMs: env.LOGIN_FAILED_DELAY_MS,
         sessionTtlHours: env.SESSION_TTL_HOURS,
         pageSize: env.DASHBOARD_PAGE_SIZE,
         eventsPerIssue: env.DASHBOARD_EVENTS_PER_ISSUE,

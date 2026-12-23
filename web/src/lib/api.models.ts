@@ -20,7 +20,7 @@ export interface SmtpView {
   passwordSet: boolean;
 }
 
-/** The SMTP server as the app sends it: an empty password keeps the stored one; an empty host = the server's own delivery. */
+/** The SMTP server as the app sends it: an empty password keeps the stored one (same host only); an empty host = the server's own delivery. */
 export interface SmtpInput {
   host: string;
   port: number;

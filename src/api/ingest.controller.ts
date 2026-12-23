@@ -12,6 +12,7 @@ import type { QueueService } from '../queue/queue-service.ts';
 import type { IngestJobData } from '../queue/queue.models.ts';
 import type { Controller } from './api.models.ts';
 import { HttpError } from './http-error.ts';
+import type { RateLimits } from './rate-limits.ts';
 
 /**
  * Error reporting. Validates, puts events on the ingest queue and answers 202 right away; everything else
@@ -31,6 +32,7 @@ export class IngestController implements Controller {
     @inject(TYPES.ProjectKeyVerifier) private readonly keys: ProjectKeyVerifier,
     @inject(TYPES.EventValidator) private readonly validator: EventValidator,
     @inject(TYPES.QueueService) private readonly queue: QueueService,
+    @inject(TYPES.RateLimits) private readonly limits: RateLimits,
     @inject(TYPES.Logger) logger: Logger,
   ) {
     this.logger = logger.child({ component: 'ingest-api' });
@@ -50,6 +52,8 @@ export class IngestController implements Controller {
       }
       next();
     });
+    // after the CORS headers, so a browser can read the 429
+    r.use('/projects/:slug/events', this.limits.ingest());
 
     r.post('/projects/:slug/events', async (req, res) => {
       const receivedAt = new Date().toISOString();

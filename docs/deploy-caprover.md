@@ -22,15 +22,14 @@ CouchDB's admin UI on the internet (LightyErrors does not need it).
 - **HTTP Settings**: Container HTTP Port `3000`, **Enable HTTPS**, then **Force HTTPS**. Optionally connect your own
   domain (e.g. `errors.example.com`) and use it as `PUBLIC_URL`.
 - **App Configs > Environmental Variables > Bulk Edit**: paste `caprover.env` (copy of `caprover.env.example`, filled
-  in). `PUBLIC_URL` must be the https address people open - links in e-mails, DSNs and the secure login cookie use it.
+  in). Keep `TRUST_PROXY_HOPS=1`: without it every visitor shares one login limit. `PUBLIC_URL` must be the https address people open - links in e-mails, DSNs and the secure login cookie use it.
 
 ## 3. Deploy
 
-From your computer (Git Bash), once: `npm i -g caprover` and `caprover login` (machine name `captain-01`, as for
-scrap-anything). Then for every release:
+From your computer (Git Bash), once: `npm i -g caprover` and `caprover login` (machine name `captain-01`). Then, in the
+repository, for every release:
 
 ```bash
-cd /c/Users/Repo/projects/claude/sentry-clone
 git status                      # Caprover builds the COMMITTED branch main - commit first
 export CAPROVER_PW=<caprover password>
 npm run deploy                  # typecheck, then caprover deploy -a lighty-errors -b main -n captain-01
@@ -43,8 +42,7 @@ run out of memory.
 
 1. `https://<PUBLIC_URL>/health` -> `{"ok":true,"postgres":true,"couchdb":true}`
 2. `https://<PUBLIC_URL>/` - landing page, `/pricing/`
-3. `https://<PUBLIC_URL>/app/` - (log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD` if you set `APP_LOGIN=true` - recommended on a public
-   domain, the app is open otherwise), **Settings**: the alert recipients (or `MAIL_TO`), optionally an SMTP server,
+3. `https://<PUBLIC_URL>/app/` - log in with `DASHBOARD_USER` / `DASHBOARD_PASSWORD`, **Settings**: the alert recipients (or `MAIL_TO`), optionally an SMTP server,
    then "Send test"
 4. **New project** -> copy the DSN into your app -> `Lighty.captureException(err)` -> the issue appears within seconds
 

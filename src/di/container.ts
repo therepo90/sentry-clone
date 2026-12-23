@@ -7,7 +7,9 @@ import { StaticSitesController } from '../api/static-sites.controller.ts';
 import { HealthController } from '../api/health.controller.ts';
 import { IngestController } from '../api/ingest.controller.ts';
 import { MetricsController } from '../api/metrics.controller.ts';
+import { RateLimits } from '../api/rate-limits.ts';
 import { RequestLogger } from '../api/request-logger.ts';
+import { SecurityHeaders } from '../api/security-headers.ts';
 import { LightyApplication } from '../app/lighty-application.ts';
 import type { AppConfig } from '../config/config.models.ts';
 import { DashboardService } from '../dashboard/dashboard-service.ts';
@@ -64,6 +66,8 @@ export class ContainerBuilder {
     c.bind<StackParser>(TYPES.StackParser).to(StackParser);
     c.bind<AuthGuard>(TYPES.AuthGuard).to(AuthGuard);
     c.bind<RequestLogger>(TYPES.RequestLogger).to(RequestLogger);
+    c.bind<RateLimits>(TYPES.RateLimits).to(RateLimits);
+    c.bind<SecurityHeaders>(TYPES.SecurityHeaders).to(SecurityHeaders);
     c.bind<IngestController>(TYPES.IngestController).to(IngestController);
     c.bind<AdminController>(TYPES.AdminController).to(AdminController);
     c.bind<AppApiController>(TYPES.AppApiController).to(AppApiController);

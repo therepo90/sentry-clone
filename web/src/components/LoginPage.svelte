@@ -18,7 +18,10 @@
       password = '';
       onLoggedIn();
     } catch (err) {
-      error = err instanceof ApiError && err.status === 401 ? 'Wrong user or password.' : 'Cannot reach the server. Is the app running?';
+      const status = err instanceof ApiError ? err.status : 0;
+      if (status === 401) error = 'Wrong user or password.';
+      else if (status === 429) error = 'Too many failed logins. Try again in a few minutes.';
+      else error = 'Cannot reach the server. Is the app running?';
     } finally {
       busy = false;
     }

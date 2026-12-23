@@ -10,9 +10,11 @@ import type { MailInputValidator } from '../notify/mail-input.validator.ts';
 import type { MailSettingsService } from '../notify/mail-settings.service.ts';
 import type { ProjectInputValidator } from '../projects/project-input.validator.ts';
 import type { ProjectService } from '../projects/project-service.ts';
+import type { AppConfig } from '../config/config.models.ts';
 import type { AuthGuard } from './auth-guard.ts';
 import type { Controller } from './api.models.ts';
 import { HttpError } from './http-error.ts';
+import type { RateLimits } from './rate-limits.ts';
 
 /**
  * JSON for the app (web/, Svelte). Login sets a session cookie; every other route needs it (or Basic auth for
@@ -22,12 +24,12 @@ import { HttpError } from './http-error.ts';
 export class AppApiController implements Controller {
   public readonly basePath = '/app/api';
   private static readonly MAX_QUERY = 200;
-  /** Slows down password guessing. */
-  private static readonly FAILED_LOGIN_DELAY_MS = 600;
   private readonly loginSchema = z.object({ user: z.string().max(200), password: z.string().max(500) });
 
   public constructor(
+    @inject(TYPES.Config) private readonly config: AppConfig,
     @inject(TYPES.AuthGuard) private readonly guard: AuthGuard,
+    @inject(TYPES.RateLimits) private readonly limits: RateLimits,
     @inject(TYPES.DashboardService) private readonly service: DashboardService,
     @inject(TYPES.ProjectService) private readonly projects: ProjectService,
     @inject(TYPES.ProjectInputValidator) private readonly projectInput: ProjectInputValidator,
@@ -43,12 +45,13 @@ export class AppApiController implements Controller {
       next();
     });
     r.use(AppApiController.jsonWrites);
+    r.use(this.limits.failedLogins());
 
     // ---- login (open)
     r.post('/login', async (req, res) => {
       const parsed = this.loginSchema.safeParse(req.body ?? {});
       if (!parsed.success || !this.guard.checkCredentials(parsed.data.user, parsed.data.password)) {
-        await new Promise((resolve) => setTimeout(resolve, AppApiController.FAILED_LOGIN_DELAY_MS));
+        await new Promise((resolve) => setTimeout(resolve, this.config.dashboard.loginFailedDelayMs));
         throw new HttpError(401, 'Wrong user or password');
       }
       this.guard.setSessionCookie(res);
