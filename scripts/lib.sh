@@ -34,12 +34,12 @@ wait_http() {
 # Make sure the host runs Node 26 (nvm if available).
 ensure_node() {
   local need=26 major
-  major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+  major=$(node -v 2>/dev/null | tr -d '\r' | sed -E 's/^v([0-9]+).*/\1/' | tr -dc '0-9'); major=${major:-0}
   if [ "$major" -lt "$need" ]; then
     if command -v nvm >/dev/null 2>&1; then nvm use $need >/dev/null || nvm install $need
     elif [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh"; nvm use $need >/dev/null || nvm install $need
     fi
-    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+    major=$(node -v 2>/dev/null | tr -d '\r' | sed -E 's/^v([0-9]+).*/\1/' | tr -dc '0-9'); major=${major:-0}
   fi
   [ "$major" -ge "$need" ] || { fail "Node $need required, found $(node -v 2>/dev/null || echo none). Run: nvm install $need"; exit 1; }
   ok "node $(node -v)"
