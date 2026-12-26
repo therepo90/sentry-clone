@@ -7,6 +7,7 @@ import type { Fingerprinter } from '../issues/fingerprinter.ts';
 import { IssueRepository } from '../issues/issue-repository.ts';
 import type { EventDoc } from '../issues/issues.models.ts';
 import type { Logger } from '../logging/logger.ts';
+import type { ProjectKeyVerifier } from '../projects/project-key-verifier.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { IngestJobData, NotifyJobData, QueueJob } from '../queue/queue.models.ts';
 import type { IngestOutcome } from './ingest.models.ts';
@@ -20,6 +21,7 @@ import type { IngestOutcome } from './ingest.models.ts';
  *  - the notify job id is derived from the issue id, so pg-boss keeps at most one per issue;
  *  - an issue whose e-mail was sent (or skipped) never queues another one -> repeats send no e-mail;
  *  - an event received after the issue was resolved reopens it once and starts a new round (one more e-mail).
+ * An event of a project deleted while it waited in the queue is dropped.
  */
 @injectable()
 export class IngestProcessor {
@@ -34,6 +36,7 @@ export class IngestProcessor {
     @inject(TYPES.IssueRepository) private readonly issues: IssueRepository,
     @inject(TYPES.EventRepository) private readonly events: EventRepository,
     @inject(TYPES.QueueService) private readonly queue: QueueService,
+    @inject(TYPES.ProjectKeyVerifier) private readonly projects: ProjectKeyVerifier,
     @inject(TYPES.Logger) logger: Logger,
   ) {
     this.logger = logger.child({ component: 'ingest' });
@@ -44,8 +47,13 @@ export class IngestProcessor {
     return uuidv5(round === 0 ? issueId : `${issueId}:${round}`, IngestProcessor.NOTIFY_ID_NAMESPACE);
   }
 
-  public async handle(job: QueueJob<IngestJobData>): Promise<IngestOutcome> {
+  /** Null when the project was deleted. */
+  public async handle(job: QueueJob<IngestJobData>): Promise<IngestOutcome | null> {
     const { projectSlug, receivedAt, event } = job.data;
+    if (!(await this.projects.exists(projectSlug))) {
+      this.logger.info('event dropped, project deleted', { project: projectSlug, eventId: event.eventId });
+      return null;
+    }
     const fp = this.fingerprinter.compute(projectSlug, event);
 
     // 1) the issue first, so an event never points to an issue that does not exist

@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-26 – feat: deleting a project (ADR 0009)
+
+### Added
+- Projects can be deleted, with all their issues and events (project settings, ADR 0009). The app asks to type the slug first.
+
 ## 2026-12-26 – fix: login page without hints for strangers
 
 ### Changed

@@ -177,11 +177,12 @@ docs/adr/                      architecture decision records
 | `PATCH` | `/api/projects/:slug` | Bearer | `{ name }` |
 | `GET`/`PUT` | `/api/settings/mail` | Bearer | the same as Settings in the app (for scripts, e.g. e2e) |
 | `POST` | `/api/projects/:slug/rotate-key` | Bearer | new key, old one rejected at once |
+| `DELETE` | `/api/projects/:slug` | Bearer | the project with its issues and events, for good → `{ slug, issues, events }` (ADR 0009) |
 | `GET` | `/api/projects/:slug/issues` | Bearer | issues with `count`, `firstSeen`, `lastSeen`, `notification` |
 | `GET` | `/api/issues/:id` | Bearer | issue + latest events |
 | `POST` | `/api/issues/:id/resolve`, `/api/issues/:id/reopen` | Bearer | mark done / not done (no e-mail) |
 | `POST` | `/app/api/login`, `/app/api/logout` | open | `{ user, password }` → session cookie (HttpOnly, SameSite=Lax) |
-| `POST`/`PATCH` | `/app/api/projects[/:slug]`, `/app/api/projects/:slug/rotate-key` | session | the app's project actions (JSON only, 415 otherwise) |
+| `POST`/`PATCH`/`DELETE` | `/app/api/projects[/:slug]`, `/app/api/projects/:slug/rotate-key` | session | the app's project actions (JSON only, 415 otherwise) |
 | `GET`/`PUT` | `/app/api/settings/mail`, `POST /app/api/settings/mail/test` | session | `{ recipients, smtp, subjectPrefix }` (view adds `delivery: smtp\|server`, `smtp.passwordSet`); test → `{ ok, error }` |
 | `POST` | `/app/api/issues/:id/resolve`, `/app/api/issues/:id/reopen` | session | |
 | `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&status=unresolved\|resolved\|all&sort=&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | session | JSON for the app |

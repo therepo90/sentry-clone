@@ -241,6 +241,13 @@ export interface NewProject {
   name: string;
 }
 
+/** What was deleted together with a project. */
+export interface DeletedProject {
+  slug: string;
+  issues: number;
+  events: number;
+}
+
 /** The data layer the pages use: the real API or the mock (npm run dev:mock). */
 export interface Api {
   login(user: string, password: string): Promise<void>;
@@ -251,6 +258,7 @@ export interface Api {
   getProject(slug: string): Promise<Project>;
   updateProject(slug: string, update: ProjectUpdate): Promise<Project>;
   rotateKey(slug: string): Promise<Project>;
+  deleteProject(slug: string): Promise<DeletedProject>;
   project(slug: string, search: string): Promise<ProjectPage>;
   issue(issueId: string, eventId: string | null): Promise<IssuePage>;
   setIssueStatus(issueId: string, status: IssueStatus): Promise<IssuePage>;

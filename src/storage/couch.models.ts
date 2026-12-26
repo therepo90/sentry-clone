@@ -59,6 +59,14 @@ export interface AllDocsRow<D> {
   error?: string;
 }
 
+/** One entry of the answer of _bulk_docs: `error` when this document was not written. */
+export interface BulkDocsRow {
+  id: string;
+  rev?: string;
+  error?: string;
+  reason?: string;
+}
+
 export interface AllDocsResponse<D> {
   rows: AllDocsRow<D>[];
 }
