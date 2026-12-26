@@ -138,6 +138,21 @@ export class IssueRepository {
     });
   }
 
+  /** Delete every issue of a project. Before its events: the ids of the issues come from them, so a failed call can be repeated. */
+  public async deleteForProject(projectSlug: string): Promise<number> {
+    const [seen, open] = await Promise.all([
+      this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {
+        startkey: [projectSlug],
+        endkey: [projectSlug, {}],
+        group_level: 2,
+      }),
+      // also an issue whose event was not stored
+      this.couch.view<string, null>(LightyDesign.NAME, LightyDesign.ISSUE_COUNTS, { key: projectSlug, reduce: false }),
+    ]);
+    const ids = new Set([...seen.rows.map((row) => IssueRepository.docId(row.key[1])), ...open.rows.flatMap((row) => (row.id ? [row.id] : []))]);
+    return this.couch.deleteMany([...ids]);
+  }
+
   /** All issues of a project with their statistics, most recently seen first. */
   public async listForProject(projectSlug: string): Promise<IssueSummary[]> {
     const res = await this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {

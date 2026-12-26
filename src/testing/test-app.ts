@@ -58,6 +58,10 @@ export class TestApp {
     });
   }
 
+  public delete(path: string, headers: Record<string, string> = {}): Promise<Response> {
+    return fetch(this.baseUrl + path, { method: 'DELETE', headers });
+  }
+
   public login(password: string = TestApp.PASSWORD, headers: Record<string, string> = {}): Promise<Response> {
     return this.post('/app/api/login', { user: 'admin', password }, headers);
   }

@@ -51,8 +51,11 @@ export class NotificationProcessor {
     const { issueId } = job.data;
     const round = job.data.round ?? 0;
     const issue = await this.issues.get(issueId);
-    // the ingest job creates the issue before it queues this job
-    if (!issue) throw new Error(`issue ${issueId} not found`);
+    // the ingest job creates the issue before it queues this job, so a missing one was deleted with its project
+    if (!issue) {
+      this.logger.info('notification skipped', { issueId, reason: 'issue deleted' });
+      return { issueId, result: 'skipped', deliveredTo: [], rejected: [] };
+    }
     let n = IssueRepository.notificationOf(issue);
     if (n.round !== round || n.status !== 'pending') {
       return { issueId, result: 'already-done', deliveredTo: n.deliveredTo, rejected: n.rejected };

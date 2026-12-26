@@ -86,6 +86,10 @@ export class AppApiController implements Controller {
       res.json(await this.projects.update(req.params.slug, this.projectInput.parseUpdate(req.body)));
     });
 
+    r.delete('/projects/:slug', async (req, res) => {
+      res.json(await this.projects.delete(req.params.slug));
+    });
+
     r.post('/projects/:slug/rotate-key', async (req, res) => {
       res.json(await this.projects.rotateKey(req.params.slug));
     });

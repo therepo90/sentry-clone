@@ -17,6 +17,8 @@ export class ProjectKeyVerifier {
   private readonly cache = new Map<string, CachedProject>();
   /** Unknown slug -> when CouchDB said so, oldest first. */
   private readonly unknown = new Map<string, number>();
+  /** Projects being deleted: unknown at once, although CouchDB still has them. */
+  private readonly closed = new Set<string>();
   private readonly logger: Logger;
 
   public constructor(
@@ -33,6 +35,23 @@ export class ProjectKeyVerifier {
     return project !== null && ProjectKeyVerifier.sameSecret(project.key, key);
   }
 
+  /** False for a deleted project. Throws only when CouchDB is down and nothing is cached. */
+  public async exists(slug: string): Promise<boolean> {
+    return (await this.lookup(slug)) !== null;
+  }
+
+  /** Runs `work` while the project takes no events. When it fails the project is open again. */
+  public async whileClosed<T>(slug: string, work: () => Promise<T>): Promise<T> {
+    this.closed.add(slug);
+    try {
+      const result = await work();
+      this.rememberUnknown(slug);
+      return result;
+    } finally {
+      this.closed.delete(slug);
+    }
+  }
+
   /**
    * Store the current version after a change through the admin API (new key valid at once, old one
    * rejected at once). Replacing instead of deleting keeps the stale fallback for CouchDB outages.
@@ -43,6 +62,7 @@ export class ProjectKeyVerifier {
   }
 
   private async lookup(slug: string): Promise<Project | null> {
+    if (this.closed.has(slug)) return null;
     const cached = this.cache.get(slug);
     if (cached && this.isFresh(cached.fetchedAt)) return cached.project;
     const unknownAt = this.unknown.get(slug);

@@ -61,6 +61,10 @@ export class ProjectRepository {
     return doc ? ProjectRepository.toProject(doc) : null;
   }
 
+  public async delete(slug: string): Promise<void> {
+    await this.couch.deleteMany([ProjectRepository.docId(slug)]);
+  }
+
   /** Before 0.2 projects had their own recipients and mail delivery (now global, Settings > E-mail): dropped on write. */
   private static withoutLegacy(doc: ProjectDoc): ProjectDoc {
     const { notifyEmails: _emails, mail: _mail, ...rest } = doc as ProjectDoc & { notifyEmails?: unknown; mail?: unknown };

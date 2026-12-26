@@ -1,15 +1,17 @@
 <script lang="ts">
   import CopyField from '../components/CopyField.svelte';
   import Crumbs from '../components/Crumbs.svelte';
+  import DeleteProjectDialog from '../components/DeleteProjectDialog.svelte';
   import Loading from '../components/Loading.svelte';
   import ProjectMark from '../components/ProjectMark.svelte';
   import { api } from '../lib/api.ts';
   import type { Project } from '../lib/api.models.ts';
   import { errorMessage } from '../lib/forms.ts';
-  import { href, link } from '../lib/router.svelte.ts';
+  import { href, link, navigate } from '../lib/router.svelte.ts';
 
   let { slug, search }: { slug: string; search: string } = $props();
   let project = $state<Project | null>(null);
+  let deleteDialog = $state<DeleteProjectDialog>();
   let loadError = $state<unknown>(null);
   let justCreated = $derived(new URLSearchParams(search).has('created'));
 
@@ -103,6 +105,12 @@ await Lighty.flush(2000);</pre>
     <h2>Alert e-mails</h2>
     <p class="lede small">Who gets alerts and how they are sent is set once for every project in <a href={href('/settings')} use:link>Settings</a>.</p>
   </section>
+
+  <section class="panel narrow">
+    <h2>Delete project</h2>
+    <div class="actions"><button class="btn danger" type="button" onclick={() => deleteDialog?.open()}>Delete project</button><span class="hint">With all its issues and events, for good.</span></div>
+  </section>
+  <DeleteProjectDialog bind:this={deleteDialog} {project} onDeleted={() => navigate(href('/'), { replace: true })} />
 {/if}
 
 <style lang="scss">

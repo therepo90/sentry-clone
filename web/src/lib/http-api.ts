@@ -1,5 +1,6 @@
 import type {
   Api,
+  DeletedProject,
   IssuePage,
   IssueStatus,
   MailSettings,
@@ -68,6 +69,10 @@ export class HttpApi implements Api {
 
   public rotateKey(slug: string): Promise<Project> {
     return this.request('POST', `/projects/${encodeURIComponent(slug)}/rotate-key`);
+  }
+
+  public deleteProject(slug: string): Promise<DeletedProject> {
+    return this.request('DELETE', `/projects/${encodeURIComponent(slug)}`);
   }
 
   public project(slug: string, search: string): Promise<ProjectPage> {

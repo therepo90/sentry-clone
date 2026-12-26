@@ -16,7 +16,7 @@ import type { RateLimits } from './rate-limits.ts';
 
 /**
  * Admin JSON API for scripts (Bearer API_SECRET): projects and their issues. The app has the same actions under /app/api.
- *   POST /api/projects · GET /api/projects · GET|PATCH /api/projects/:slug · POST /api/projects/:slug/rotate-key
+ *   POST /api/projects · GET /api/projects · GET|PATCH|DELETE /api/projects/:slug · POST /api/projects/:slug/rotate-key
  *   GET /api/projects/:slug/issues · GET /api/issues/:id · POST /api/issues/:id/resolve · POST /api/issues/:id/reopen
  *   GET|PUT /api/settings/mail (alert recipients, SMTP - the same as Settings > E-mail)
  */
@@ -62,6 +62,10 @@ export class AdminController implements Controller {
 
     r.patch('/projects/:slug', async (req, res) => {
       res.json(await this.projects.update(req.params.slug, this.validator.parseUpdate(req.body)));
+    });
+
+    r.delete('/projects/:slug', async (req, res) => {
+      res.json(await this.projects.delete(req.params.slug));
     });
 
     r.post('/projects/:slug/rotate-key', async (req, res) => {

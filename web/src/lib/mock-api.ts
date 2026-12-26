@@ -1,5 +1,6 @@
 import type {
   Api,
+  DeletedProject,
   ErrorEvent,
   Issue,
   IssuePage,
@@ -334,6 +335,14 @@ export class MockApi implements Api {
     p.key = Array.from({ length: 48 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
     p.dsn = `http://${p.key}@localhost:3000/${p.slug}`;
     return structuredClone(p);
+  }
+
+  public async deleteProject(slug: string): Promise<DeletedProject> {
+    await delay(null);
+    PROJECTS.splice(PROJECTS.indexOf(requireProject(slug)), 1);
+    const own = ISSUES.filter((m) => m.issue.projectSlug === slug);
+    for (const m of own) ISSUES.splice(ISSUES.indexOf(m), 1);
+    return { slug, issues: own.length, events: own.reduce((n, m) => n + stats(m).count, 0) };
   }
 
   public project(slug: string, search: string): Promise<ProjectPage> {

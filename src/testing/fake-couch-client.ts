@@ -1,4 +1,6 @@
-import type { CouchDoc, CreateOutcome } from '../storage/couch.models.ts';
+import type { EventDoc, IssueDoc } from '../issues/issues.models.ts';
+import type { CouchDoc, CreateOutcome, ViewQuery, ViewResponse } from '../storage/couch.models.ts';
+import { LightyDesign } from '../storage/lighty-design.ts';
 
 /** In-memory stand-in for CouchClient: documents by id, a switch for an outage and a counter of reads. */
 export class FakeCouchClient {
@@ -31,6 +33,29 @@ export class FakeCouchClient {
   public async listByPrefix<T extends CouchDoc>(prefix: string, limit: number): Promise<T[]> {
     this.failWhenDown();
     return [...this.docs.values()].filter((d) => d._id.startsWith(prefix)).slice(0, limit) as T[];
+  }
+
+  public async deleteMany(ids: readonly string[]): Promise<number> {
+    this.failWhenDown();
+    return ids.filter((id) => this.docs.delete(id)).length;
+  }
+
+  /** Only what deleting a project asks for: the issue_stats and issue_counts views of one project, without values. */
+  public async view<K, V>(_design: string, view: string, query: ViewQuery): Promise<ViewResponse<K, V>> {
+    this.failWhenDown();
+    const all = [...this.docs.values()] as (EventDoc | IssueDoc)[];
+    if (view === LightyDesign.ISSUE_COUNTS) {
+      const rows = all.filter((d) => d.type === 'issue' && d.status !== 'resolved' && d.projectSlug === query.key).map((d) => ({ id: d._id, key: query.key, value: null }));
+      return { rows } as ViewResponse<K, V>;
+    }
+    if (view !== LightyDesign.ISSUE_STATS) throw new Error(`fake CouchDB has no view ${view}`);
+    const [slug] = query.startkey as [string];
+    const events = all.filter((d): d is EventDoc => d.type === 'event' && d.projectSlug === slug);
+    const rows =
+      query.reduce === false
+        ? events.slice(0, query.limit).map((d) => ({ id: d._id, key: [slug, d.issueId], value: null }))
+        : [...new Set(events.map((d) => d.issueId))].map((issueId) => ({ key: [slug, issueId], value: null }));
+    return { rows } as ViewResponse<K, V>;
   }
 
   public async ping(): Promise<boolean> {

@@ -6,6 +6,7 @@ import type { Logger } from '../logging/logger.ts';
 import { CouchError } from './couch-error.ts';
 import type {
   AllDocsResponse,
+  BulkDocsRow,
   CouchDoc,
   CreateOutcome,
   DesignDoc,
@@ -100,6 +101,19 @@ export class CouchClient {
     });
     if (res.statusCode !== 200) throw new CouchError('_all_docs (keys)', res.statusCode, res.body);
     return res.body.rows.map((row) => row.doc ?? null);
+  }
+
+  /** Delete documents by id, whatever their revision. Missing ones are skipped. Returns how many were deleted. */
+  public async deleteMany(ids: readonly string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const found = await this.http.post<AllDocsResponse<never>>(`${this.db}/_all_docs`, { json: { keys: ids } });
+    if (found.statusCode !== 200) throw new CouchError('_all_docs (revisions)', found.statusCode, found.body);
+    const docs = found.body.rows.flatMap((row) => (row.id && row.value && !row.value.deleted ? [{ _id: row.id, _rev: row.value.rev, _deleted: true }] : []));
+    if (docs.length === 0) return 0;
+    // no retry: repeated after a lost answer it would report conflicts for documents that are gone
+    const res = await this.http.post<BulkDocsRow[]>(`${this.db}/_bulk_docs`, { json: { docs }, retry: { limit: 0 } });
+    if (res.statusCode !== 201 && res.statusCode !== 202) throw new CouchError('_bulk_docs (delete)', res.statusCode, res.body);
+    return res.body.filter((row) => !row.error).length;
   }
 
   /** All documents whose id starts with `prefix`, ordered by id. */

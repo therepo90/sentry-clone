@@ -35,6 +35,13 @@ export interface UpdateProjectInput {
 
 export type ProjectChanges = UpdateProjectInput;
 
+/** What was deleted together with a project. */
+export interface DeletedProject {
+  slug: string;
+  issues: number;
+  events: number;
+}
+
 export interface CachedProject {
   project: Project;
   fetchedAt: number;
