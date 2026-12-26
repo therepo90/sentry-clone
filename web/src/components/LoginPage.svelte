@@ -4,7 +4,7 @@
   import Torch from './Torch.svelte';
 
   let { onLoggedIn }: { onLoggedIn: () => void } = $props();
-  let user = $state('admin');
+  let user = $state('');
   let password = $state('');
   let busy = $state(false);
   let error = $state('');
@@ -39,7 +39,6 @@
     <label class="field" for="login-pw">
       <span>Password</span>
       <input id="login-pw" class="input" type="password" bind:value={password} autocomplete="current-password" required />
-      <span class="hint">DASHBOARD_PASSWORD, or API_SECRET when that is not set.</span>
     </label>
     <button class="btn primary wide" type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
   </form>

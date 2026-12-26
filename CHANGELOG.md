@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-26 – fix: login page without hints for strangers
+
+### Changed
+- The login page no longer fills in the user "admin" and does not say which settings hold the password.
+
 ## 2026-12-24 – fix: Node version check in scripts
 
 ### Fixed
