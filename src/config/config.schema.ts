@@ -115,7 +115,6 @@ export const envSchema = z
     MAIL_HTTP_URL: z.url().optional(),
     MAIL_HTTP_PASSWORD: z.string().default(''),
     MAIL_HTTP_TIMEOUT_MS: positiveInt(15_000),
-    MAIL_HTTP_SENDER: z.string().default('internal'),
     MAIL_HTTP_BODY: z.enum(MAIL_HTTP_BODY_FORMATS).default('html'),
 
     SMTP_HOST: z.string().min(1).default('localhost'),
@@ -243,7 +242,7 @@ export const envSchema = z
       mail: {
         defaults: {
           transport: env.MAIL_TRANSPORT,
-          http: { url: env.MAIL_HTTP_URL ?? '', password: env.MAIL_HTTP_PASSWORD, bodyFormat: env.MAIL_HTTP_BODY, sender: env.MAIL_HTTP_SENDER },
+          http: { url: env.MAIL_HTTP_URL ?? '', password: env.MAIL_HTTP_PASSWORD, bodyFormat: env.MAIL_HTTP_BODY },
           smtp: {
             host: env.SMTP_HOST,
             port: env.SMTP_PORT,

@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-28 – refactor: alerts always go from the internal account
+
+### Removed
+- `MAIL_HTTP_SENDER`: alerts through the HTTP mail service always go from its internal account.
+
 ## 2026-12-28 – feat: resolving an issue resets its counter (ADR 0010)
 
 ### Changed

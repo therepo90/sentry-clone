@@ -33,8 +33,6 @@ export interface HttpMailProfile {
   password: string;
   /** What goes into `body`. */
   bodyFormat: MailHttpBodyFormat;
-  /** Which account of the owner's mail service sends: added as `sender` when set (MAIL_HTTP_SENDER). */
-  sender: string;
 }
 
 export interface SmtpMailProfile {
@@ -111,13 +109,13 @@ export interface Mailer {
   close(): void;
 }
 
-/** Body of the HTTP mail service request (transport http); `pw` and `sender` only when the profile has them. */
+/** Body of the HTTP mail service request (transport http); `pw` only when the profile has a password. */
 export interface HttpMailRequest {
   to: string;
   subject: string;
   body: string;
   pw?: string;
-  sender?: string;
+  sender: string;
 }
 
 /** What the notify worker did (stored as the pg-boss job output). */

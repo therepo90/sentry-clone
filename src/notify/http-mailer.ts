@@ -4,12 +4,14 @@ import type { HttpMailProfile, HttpMailRequest, MailMessage, Mailer, SentMail } 
 
 /**
  * Transport http: POST { to, subject, body } as JSON to the profile's URL (one recipient per request), plus `pw` when
- * the profile has a password and `sender` when it names one (details of the owner's own service, set in .env).
+ * the profile has a password (a detail of the owner's own service, set in .env).
  * 2xx = sent; 408/425/429/5xx/network = temporary (job retried); other 4xx = rejected for good.
  * Created by MailerPool (not by the DI container).
  */
 export class HttpMailer implements Mailer {
   public readonly transport = 'http' as const;
+  /** The account of the owner's mail service for alerts: many of them must not spoil the reputation of the public one. */
+  private static readonly SENDER = 'internal';
   private static readonly RETRYABLE_STATUS = new Set([408, 425, 429]);
   private readonly http: Got;
 
@@ -31,7 +33,7 @@ export class HttpMailer implements Mailer {
       subject: message.subject,
       body: this.profile.bodyFormat === 'html' ? message.html : message.text,
       ...(this.profile.password ? { pw: this.profile.password } : {}),
-      ...(this.profile.sender ? { sender: this.profile.sender } : {}),
+      sender: HttpMailer.SENDER,
     };
     const res = await this.http.post(this.profile.url, { json: body });
     const status = res.statusCode;
