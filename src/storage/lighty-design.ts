@@ -7,7 +7,7 @@ import type { DesignDoc } from './couch.models.ts';
  */
 export class LightyDesign {
   public static readonly NAME = 'lighty';
-  /** key [projectSlug, issueId] -> _stats of receivedAtMs (count, min = first seen, max = last seen). */
+  /** key [projectSlug, issueId, receivedAtMs] -> _stats of receivedAtMs (count, min = first seen, max = last seen); use group_level 2. */
   public static readonly ISSUE_STATS = 'issue_stats';
   /** key projectSlug -> number of unresolved issues. */
   public static readonly ISSUE_COUNTS = 'issue_counts';
@@ -24,7 +24,7 @@ export class LightyDesign {
       language: 'javascript',
       views: {
         [LightyDesign.ISSUE_STATS]: {
-          map: "function (doc) { if (doc.type === 'event') { emit([doc.projectSlug, doc.issueId], doc.receivedAtMs); } }",
+          map: "function (doc) { if (doc.type === 'event') { emit([doc.projectSlug, doc.issueId, doc.receivedAtMs], doc.receivedAtMs); } }",
           reduce: '_stats',
         },
         [LightyDesign.ISSUE_COUNTS]: {

@@ -35,12 +35,17 @@ export class FakeCouchClient {
     return [...this.docs.values()].filter((d) => d._id.startsWith(prefix)).slice(0, limit) as T[];
   }
 
+  public async getMany<T extends CouchDoc>(ids: readonly string[]): Promise<(T | null)[]> {
+    this.failWhenDown();
+    return ids.map((id) => (this.docs.get(id) as T | undefined) ?? null);
+  }
+
   public async deleteMany(ids: readonly string[]): Promise<number> {
     this.failWhenDown();
     return ids.filter((id) => this.docs.delete(id)).length;
   }
 
-  /** Only what deleting a project asks for: the issue_stats and issue_counts views of one project, without values. */
+  /** The issue_stats and issue_counts views of one project; issue_stats with _stats values per issue (group_level 2). */
   public async view<K, V>(_design: string, view: string, query: ViewQuery): Promise<ViewResponse<K, V>> {
     this.failWhenDown();
     const all = [...this.docs.values()] as (EventDoc | IssueDoc)[];
@@ -49,12 +54,17 @@ export class FakeCouchClient {
       return { rows } as ViewResponse<K, V>;
     }
     if (view !== LightyDesign.ISSUE_STATS) throw new Error(`fake CouchDB has no view ${view}`);
-    const [slug] = query.startkey as [string];
-    const events = all.filter((d): d is EventDoc => d.type === 'event' && d.projectSlug === slug);
+    const [slug, onlyIssue, fromMs = 0] = query.startkey as [string, string?, number?];
+    const events = all.filter(
+      (d): d is EventDoc => d.type === 'event' && d.projectSlug === slug && (!onlyIssue || (d.issueId === onlyIssue && d.receivedAtMs >= fromMs)),
+    );
     const rows =
       query.reduce === false
         ? events.slice(0, query.limit).map((d) => ({ id: d._id, key: [slug, d.issueId], value: null }))
-        : [...new Set(events.map((d) => d.issueId))].map((issueId) => ({ key: [slug, issueId], value: null }));
+        : [...new Set(events.map((d) => d.issueId))].map((issueId) => {
+            const times = events.filter((d) => d.issueId === issueId).map((d) => d.receivedAtMs);
+            return { key: [slug, issueId], value: { count: times.length, min: Math.min(...times), max: Math.max(...times) } };
+          });
     return { rows } as ViewResponse<K, V>;
   }
 

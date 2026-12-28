@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-28 – feat: resolving an issue resets its counter (ADR 0010)
+
+### Changed
+- Resolving an issue resets its counter of events. When the error comes back, only the new events are counted (ADR 0010).
+- Alerts sent through the HTTP mail service go from its internal account (`MAIL_HTTP_SENDER`).
+
 ## 2026-12-26 – feat: deleting a project (ADR 0009)
 
 ### Added

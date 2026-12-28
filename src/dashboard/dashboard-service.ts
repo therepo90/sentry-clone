@@ -113,7 +113,7 @@ export class DashboardService {
     if (!issue) return null;
     const [project, stats, daily, recent] = await Promise.all([
       this.projects.get(issue.projectSlug),
-      this.issues.stats(issue.projectSlug, issue.issueId),
+      this.issues.stats(issue),
       this.issues.dailyForIssue(issue.projectSlug, issue.issueId, DashboardService.CHART_DAYS),
       this.events.latestForIssue(issue.issueId, this.config.dashboard.eventsPerIssue),
     ]);

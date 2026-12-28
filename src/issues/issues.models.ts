@@ -106,6 +106,8 @@ export interface IssueDoc extends CouchDoc {
   /** Missing on documents from before resolving existed = unresolved. */
   status?: IssueStatus;
   resolvedAt?: string | null;
+  /** The last time the issue was resolved, kept when it comes back: the counter shows only events received after it. */
+  countedFrom?: string | null;
   /** How often the issue came back after being resolved. */
   regressions?: number;
 }
@@ -118,6 +120,7 @@ export interface Fingerprint {
 }
 
 export interface IssueStats {
+  /** Events since the issue was last resolved. */
   count: number;
   firstSeen: string;
   lastSeen: string;

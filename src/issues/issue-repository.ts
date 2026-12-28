@@ -111,11 +111,15 @@ export class IssueRepository {
     return issue.status ?? 'unresolved';
   }
 
-  /** Mark as resolved (done) or unresolved again by hand. No e-mail either way. Returns null if the issue is gone. */
+  /**
+   * Mark as resolved (done) or unresolved again by hand. No e-mail either way. Returns null if the issue is gone.
+   * Resolving starts the counter from zero; reopening by hand takes that back.
+   */
   public async setStatus(issueId: string, status: IssueStatus): Promise<IssueDoc | null> {
     return this.couch.update<IssueDoc>(IssueRepository.docId(issueId), (current) => {
       if (IssueRepository.statusOf(current) === status) return null;
-      return { ...current, status, resolvedAt: status === 'resolved' ? new Date().toISOString() : null };
+      const resolvedAt = status === 'resolved' ? new Date().toISOString() : null;
+      return { ...current, status, resolvedAt, countedFrom: resolvedAt };
     });
   }
 
@@ -132,6 +136,7 @@ export class IssueRepository {
         ...current,
         status: 'unresolved',
         resolvedAt: null,
+        countedFrom: current.resolvedAt,
         regressions: (current.regressions ?? 0) + 1,
         notification: { status: 'pending', at: null, deliveredTo: [], rejected: [], reason: null, round: n.round + 1 },
       };
@@ -166,16 +171,32 @@ export class IssueRepository {
       const issue = docs[i];
       if (issue && issue.type === 'issue') summaries.push({ issue, stats: IssueRepository.toStats(row.value) });
     });
+    await Promise.all(summaries.map(async (s) => (s.stats.count = await this.countSinceResolved(s.issue, s.stats))));
     return summaries.sort((a, b) => b.stats.lastSeen.localeCompare(a.stats.lastSeen));
   }
 
-  public async stats(projectSlug: string, issueId: string): Promise<IssueStats | null> {
+  public async stats(issue: IssueDoc): Promise<IssueStats | null> {
+    const value = await this.statsSince(issue);
+    if (!value) return null;
+    const stats = IssueRepository.toStats(value);
+    return { ...stats, count: await this.countSinceResolved(issue, stats) };
+  }
+
+  /** Events received after the issue was last resolved; all of them when it never was. */
+  private async countSinceResolved(issue: IssueDoc, all: IssueStats): Promise<number> {
+    const from = issue.countedFrom ?? issue.resolvedAt; // issues resolved before countedFrom existed have only resolvedAt
+    if (!from) return all.count;
+    if (all.lastSeen <= from) return 0;
+    return (await this.statsSince(issue, Date.parse(from) + 1))?.count ?? 0;
+  }
+
+  private async statsSince(issue: IssueDoc, fromMs = 0): Promise<StatsValue | null> {
     const res = await this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {
-      key: [projectSlug, issueId],
-      group: true,
+      startkey: [issue.projectSlug, issue.issueId, fromMs],
+      endkey: [issue.projectSlug, issue.issueId, {}],
+      group_level: 2,
     });
-    const row = res.rows[0];
-    return row ? IssueRepository.toStats(row.value) : null;
+    return res.rows[0]?.value ?? null;
   }
 
   /** Issues, events and last event time per project slug. */

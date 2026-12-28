@@ -4,7 +4,7 @@ import type { HttpMailProfile, HttpMailRequest, MailMessage, Mailer, SentMail } 
 
 /**
  * Transport http: POST { to, subject, body } as JSON to the profile's URL (one recipient per request), plus `pw` when
- * the profile has a password (a detail of the owner's own service, set in .env).
+ * the profile has a password and `sender` when it names one (details of the owner's own service, set in .env).
  * 2xx = sent; 408/425/429/5xx/network = temporary (job retried); other 4xx = rejected for good.
  * Created by MailerPool (not by the DI container).
  */
@@ -31,6 +31,7 @@ export class HttpMailer implements Mailer {
       subject: message.subject,
       body: this.profile.bodyFormat === 'html' ? message.html : message.text,
       ...(this.profile.password ? { pw: this.profile.password } : {}),
+      ...(this.profile.sender ? { sender: this.profile.sender } : {}),
     };
     const res = await this.http.post(this.profile.url, { json: body });
     const status = res.statusCode;

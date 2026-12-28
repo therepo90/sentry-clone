@@ -82,7 +82,7 @@ export class AdminController implements Controller {
       const issue = await this.issues.get(req.params.id);
       if (!issue) throw new HttpError(404, 'Issue not found');
       const [stats, events] = await Promise.all([
-        this.issues.stats(issue.projectSlug, issue.issueId),
+        this.issues.stats(issue),
         this.events.latestForIssue(issue.issueId, this.config.dashboard.eventsPerIssue),
       ]);
       res.json({
