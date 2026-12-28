@@ -31,6 +31,11 @@ export class EventValidator {
 
     this.schema = z
       .object({
+        app: z
+          .string({ error: 'required: the name of the application that reports, e.g. Lighty.init({ dsn, app: "shop-api" })' })
+          .trim()
+          .min(1)
+          .max(EventValidator.MAX_KEY),
         eventId: z.string().refine((v) => isUuid(v), 'must be a UUID').optional(),
         timestamp: z.iso.datetime({ offset: true }).optional(),
         level: z.enum(EVENT_LEVELS).default('error'),
@@ -93,6 +98,7 @@ export class EventValidator {
       ok: true,
       event: {
         eventId: (e.eventId ?? uuidv4()).toLowerCase(),
+        app: e.app,
         timestamp: e.timestamp ? new Date(e.timestamp).toISOString() : receivedAt,
         level: e.level,
         message: e.message ?? '',

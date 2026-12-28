@@ -34,7 +34,8 @@ for call in "GET /orders/42" "GET /orders/42" "POST /payments" "GET /users/7"; d
   info "$1 $2 -> HTTP $code"
 done
 curl -s -X POST "http://localhost:$DEMO_PORT/shutdown" >/dev/null || true
-for _ in $(seq 1 20); do grep -q 'events' demo-api.log 2>/dev/null && break; sleep 0.5; done
+# both final lines say "delivered"; "flushing events..." comes earlier and must not end the wait
+for _ in $(seq 1 20); do grep -q 'delivered' demo-api.log 2>/dev/null && break; sleep 0.5; done
 if grep -q 'all events delivered' demo-api.log; then ok "demo API flushed its events on shutdown"; else fail "demo API did not deliver its events"; tail -n 20 demo-api.log; exit 1; fi
 
 step "4/4 example.ts --crash: uncaught exception -> reported, flushed, exit code 1"

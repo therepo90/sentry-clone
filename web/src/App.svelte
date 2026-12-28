@@ -6,6 +6,7 @@
   import { auth } from './lib/auth.svelte.ts';
   import { when } from './lib/format.ts';
   import { router } from './lib/router.svelte.ts';
+  import AllIssuesPage from './pages/AllIssuesPage.svelte';
   import IssuePage from './pages/IssuePage.svelte';
   import NotFound from './pages/NotFound.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
@@ -55,6 +56,8 @@
           {#key route.slug}<ProjectPage slug={route.slug} search={router.search} {session} onChanged={changed} />{/key}
         {:else if route.name === 'project-settings'}
           {#key route.slug}<ProjectSettingsPage slug={route.slug} search={router.search} />{/key}
+        {:else if route.name === 'issues'}
+          <AllIssuesPage search={router.search} {session} onChanged={changed} />
         {:else if route.name === 'issue'}
           {#key route.issueId}<IssuePage issueId={route.issueId} search={router.search} {session} onChanged={changed} />{/key}
         {:else if route.name === 'settings'}

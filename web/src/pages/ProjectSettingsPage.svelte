@@ -86,7 +86,7 @@
 
 import &#123; Lighty &#125; from 'lighty-errors-client';
 
-Lighty.init(&#123; dsn: '{project.dsn}', extra: &#123; service: '{project.slug}' &#125; &#125;);
+Lighty.init(&#123; dsn: '{project.dsn}', app: '{project.slug}' &#125;);
 try &#123; work(); &#125; catch (err) &#123; Lighty.captureException(err, &#123; extra: &#123; orderId &#125; &#125;); &#125;
 await Lighty.flush(2000);</pre>
     <div class="actions key"><button class="btn danger" type="button" onclick={rotate} disabled={busy === 'key'}>Create a new key</button><span class="hint">The old DSN stops working at once.</span></div>

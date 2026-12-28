@@ -8,6 +8,6 @@
     "start": "node app.mjs"
   },
   "dependencies": {
-    "lighty-errors-client": "^0.1.0"
+    "lighty-errors-client": "^0.2.0"
   }
 }

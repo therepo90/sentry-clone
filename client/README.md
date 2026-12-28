@@ -13,9 +13,10 @@ import { Lighty } from 'lighty-errors-client';
 
 Lighty.init({
   dsn: 'https://<project-key>@errors.example.com/<project>', // project settings in the app
+  app: 'shop-api', // required: many apps can share a project, the issues are filtered by it
   environment: 'production',
   release: 'shop@1.4.2',
-  extra: { service: 'shop-api', region: 'eu-central' }, // context on every event
+  extra: { region: 'eu-central' }, // context on every event
 });
 
 Lighty.setContext('order', { id: order.id, total: order.total }); // context for the following events
@@ -65,7 +66,7 @@ e.g. from a pino/winston hook. At most ~32 KB of log per event; the oldest lines
 (`import { captureException } from 'lighty-errors-client'`).
 
 `context`: `{ level, tags, extra, user, fingerprint, request: { method, url } }`.
-Options: `dsn`, `environment`, `release`, `serverName`, `enabled`, `maxBatchSize`, `flushIntervalMs`, `maxQueueSize`,
+Options: `dsn` and `app` (both required), `environment`, `release`, `serverName`, `enabled`, `maxBatchSize`, `flushIntervalMs`, `maxQueueSize`,
 `requestTimeoutMs`, `captureUncaught`, `exitOnUncaught`, `unhandledRejections`, `shutdownTimeoutMs`, `beforeSend`,
 `tags`, `extra`, `captureConsole`, `maxLogs`, `debug`.
 

@@ -65,8 +65,11 @@ export class LightyClient {
   private inConsole = false;
 
   public constructor(options: LightyOptions) {
+    const app = String(options.app ?? '').trim();
+    if (!app) throw new Error('[lighty] "app" is required: the name of this application, e.g. Lighty.init({ dsn, app: "shop-api" })');
     this.options = {
       dsn: options.dsn,
+      app: LightyClient.cut(app, LightyClient.MAX_KEY),
       environment: options.environment ?? '',
       release: options.release ?? '',
       serverName: options.serverName ?? '',
@@ -401,6 +404,7 @@ export class LightyClient {
   private baseEvent(context: CaptureContext, fallbackLevel: Level): LightyEvent {
     const level = LEVELS.includes(context.level as Level) ? (context.level as Level) : fallbackLevel;
     const event: LightyEvent = {
+      app: this.options.app,
       eventId: LightyClient.uuid(),
       timestamp: new Date().toISOString(),
       level,

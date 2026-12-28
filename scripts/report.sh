@@ -9,7 +9,7 @@ ensure_node >/dev/null
 BODY=$(MSG="$MSG" node -e '
   const m = process.env.MSG;
   process.stdout.write(JSON.stringify({
-    level: "error", environment: "dev", release: "manual",
+    app: "report.sh", level: "error", environment: "dev", release: "manual",
     exception: { type: "Error", value: m, stacktrace: `Error: ${m}\n    at report (scripts/report.sh:1:1)\n    at main (scripts/report.sh:2:1)` },
     tags: { source: "report.sh" },
   }));')

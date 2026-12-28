@@ -33,8 +33,10 @@ export class Fingerprinter {
     } else {
       parts = ['message', exception?.type ?? '', Fingerprinter.normalizeMessage(exception?.value || event.message)];
     }
+    // the same error of two applications is two issues; events from before `app` keep their issue
+    const owner = event.app ? `${projectSlug}\napp:${event.app}` : projectSlug;
     const issueId = createHash('sha256')
-      .update(`${projectSlug}\n${parts.join('\n')}`)
+      .update(`${owner}\n${parts.join('\n')}`)
       .digest('hex')
       .slice(0, Fingerprinter.ID_LENGTH);
     return { issueId, parts, title: Fingerprinter.title(event), culprit: exception ? Fingerprinter.culprit(exception.stacktrace) : '' };

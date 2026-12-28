@@ -139,17 +139,20 @@ async function main(): Promise<void> {
     `TypeError: boom\n    at ${fn}_${runId} (/app/dist/main.${randomUUID().slice(0, 8)}.js:${line}:13)\n    at handle (/app/router.js:${line + 3}:7)`;
   const a1 = randomUUID();
   const events = [
-    { label: 'A #1', body: { eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'queued' },
-    { label: 'A #2', body: { exception: { type: 'TypeError', value: `selftest A ${runId} order 202`, stacktrace: stack('checkout', 99) } }, expect: 'queued' },
-    { label: 'A #1 resent', body: { eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'duplicate' },
-    { label: 'B', body: { exception: { type: 'TypeError', value: `selftest B ${runId}`, stacktrace: stack('cart', 5) } }, expect: 'queued' },
+    { label: 'A #1', body: { app: 'e2e', eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'queued' },
+    { label: 'A #2', body: { app: 'e2e', exception: { type: 'TypeError', value: `selftest A ${runId} order 202`, stacktrace: stack('checkout', 99) } }, expect: 'queued' },
+    { label: 'A #1 resent', body: { app: 'e2e', eventId: a1, exception: { type: 'TypeError', value: `selftest A ${runId} order 101`, stacktrace: stack('checkout', 10) } }, expect: 'duplicate' },
+    { label: 'B', body: { app: 'e2e', exception: { type: 'TypeError', value: `selftest B ${runId}`, stacktrace: stack('cart', 5) } }, expect: 'queued' },
   ];
   for (const e of events) {
     const { status, result } = await report(project, e.body);
     if (status === 202 && result.status === e.expect) ok(`${e.label}: 202 ${result.status}`);
     else bad(`${e.label}: expected 202 ${e.expect}, got ${status} ${JSON.stringify(result)}`);
   }
-  const rejected = await api.post(`api/projects/${project.slug}/events`, { headers: { 'x-project-key': 'wrong' }, json: { message: 'x' } });
+  const rejected = await api.post(`api/projects/${project.slug}/events`, { headers: { 'x-project-key': 'wrong' }, json: { app: 'e2e', message: 'x' } });
+  const nameless = await report(project, { message: 'x' });
+  if (nameless.status === 400) ok('event without the name of its app: 400');
+  else bad(`event without the name of its app: expected 400, got ${nameless.status}`);
   if (rejected.statusCode === 401) ok('wrong project key: 401');
   else bad(`wrong project key: expected 401, got ${rejected.statusCode}`);
 

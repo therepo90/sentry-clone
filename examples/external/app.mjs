@@ -14,11 +14,12 @@ if (!dsn) {
 
 Lighty.init({
   dsn,
+  app: 'order-worker',
   environment: process.env.LIGHTY_ENV ?? 'example-external',
   release: 'order-worker@2.0.0',
   serverName: 'worker-1',
   // context on every event - shown as "Context" on the event page
-  extra: { service: 'order-worker', source: 'npm package lighty-errors-client' },
+  extra: { source: 'npm package lighty-errors-client' },
 });
 Lighty.setTag('queue', 'orders');
 

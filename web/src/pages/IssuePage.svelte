@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AppLabel from '../components/AppLabel.svelte';
   import BarChart from '../components/BarChart.svelte';
   import Crumbs from '../components/Crumbs.svelte';
   import LevelBadge from '../components/LevelBadge.svelte';
@@ -87,6 +88,7 @@
   <header class="issue-head">
     <div class="top">
       <div class="badges">
+        {#if i.app}<AppLabel app={i.app} to="{projectHref}?app={encodeURIComponent(i.app)}" />{/if}
         <LevelBadge level={i.level} /><MailBadge status={n.status} />
         {#if i.status === 'resolved'}<span class="state resolved">resolved {#if i.resolvedAt}<TimeAgo at={i.resolvedAt} />{/if}</span>{/if}
         {#if i.regressions > 0}<span class="state back">came back {i.regressions === 1 ? 'once' : `${i.regressions} times`}</span>{/if}
@@ -116,6 +118,7 @@
           <div class="event-id"><h2>Event</h2><code class="muted">{ev.eventId}</code></div>
           <dl class="facts">
             <div><dt>Received</dt><dd title={ev.receivedAt}>{when(ev.receivedAt)}</dd></div>
+            {#if ev.app}<div><dt>App</dt><dd>{ev.app}</dd></div>{/if}
             {#if ev.environment}<div><dt>Environment</dt><dd>{ev.environment}</dd></div>{/if}
             {#if ev.release}<div><dt>Release</dt><dd>{ev.release}</dd></div>{/if}
             {#if ev.serverName}<div><dt>Server</dt><dd>{ev.serverName}</dd></div>{/if}

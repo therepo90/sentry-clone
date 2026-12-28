@@ -1,5 +1,6 @@
 import type {
   Api,
+  BulkAction,
   DeletedProject,
   IssuePage,
   IssueStatus,
@@ -77,6 +78,14 @@ export class HttpApi implements Api {
 
   public project(slug: string, search: string): Promise<ProjectPage> {
     return this.request('GET', `/projects/${encodeURIComponent(slug)}/issues${search}`);
+  }
+
+  public allIssues(search: string): Promise<ProjectPage> {
+    return this.request('GET', `/issues${search}`);
+  }
+
+  public async bulk(action: BulkAction, issueIds: string[]): Promise<number> {
+    return (await this.request<{ done: number }>('POST', '/issues/bulk', { action, issueIds })).done;
   }
 
   public issue(issueId: string, eventId: string | null): Promise<IssuePage> {

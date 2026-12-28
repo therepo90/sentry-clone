@@ -46,6 +46,8 @@ export type UnhandledRejectionMode = 'warn' | 'strict' | 'none';
 export interface LightyOptions {
   /** `https://<projectKey>@<host>/<projectSlug>` - shown on the project page of the dashboard. */
   dsn: string;
+  /** Name of this application, e.g. "shop-api": many can report to one project, and the issues are filtered by it. */
+  app: string;
   environment?: string;
   release?: string;
   serverName?: string;
@@ -104,6 +106,7 @@ export interface ExceptionPayload {
 
 /** Wire format of one event (POST /api/projects/:slug/events/batch). */
 export interface LightyEvent {
+  app: string;
   eventId: string;
   timestamp: string;
   level: Level;

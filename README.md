@@ -74,9 +74,10 @@ import { Lighty } from 'lighty-errors-client';
 
 Lighty.init({
   dsn: 'https://<project-key>@errors.example.com/shop',
+  app: 'shop-api', // required: which application this is
   environment: 'production',
   release: 'shop@1.4.2',
-  extra: { service: 'shop-api' }, // context on every event
+  extra: { region: 'eu-central' }, // context on every event
 });
 
 try {
@@ -105,7 +106,7 @@ curl -X POST http://localhost:3000/api/projects -H "Authorization: Bearer $API_S
 ```
 
 Without the client: `POST /api/projects/<slug>/events` with header `X-Project-Key` and
-`{"exception":{"type":"TypeError","value":"x is undefined","stacktrace":"..."}}` → `202`. All endpoints and the event
+`{"app":"shop-api","exception":{"type":"TypeError","value":"x is undefined","stacktrace":"..."}}` → `202`. All endpoints and the event
 format: [AGENTS.md](AGENTS.md#api).
 
 ## E-mails

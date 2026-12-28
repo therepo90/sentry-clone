@@ -1,5 +1,6 @@
 import type {
   Api,
+  BulkAction,
   DeletedProject,
   ErrorEvent,
   Issue,
@@ -94,6 +95,12 @@ function spec(
   return { project: projectSlug, level, type, value, frames, events, firstDaysAgo, mail, recent };
 }
 
+/** The shop is reported by two applications, the others by one; the oldest issue has no name yet. */
+function appOf(s: IssueSpec): string {
+  if (s.firstDaysAgo === 13) return '';
+  return s.project === 'shop' ? (s.frames[0]?.[1].includes('/payments/') ? 'shop-payments' : 'shop-api') : s.project;
+}
+
 interface MockIssue {
   issue: Issue;
   events: ErrorEvent[];
@@ -137,6 +144,7 @@ function build(s: IssueSpec, index: number): MockIssue {
     const at = new Date(lastSeenAt - k * 37 * 60_000).toISOString();
     const user: Record<string, string> = k % 2 ? { id: String(40 + k), email: `user${40 + k}@example.com` } : {};
     return {
+      app: appOf(s),
       eventId: `e${index}${k}-0000-4000-8000-${String(index * 100 + k).padStart(12, '0')}`,
       projectSlug: s.project,
       issueId,
@@ -152,7 +160,6 @@ function build(s: IssueSpec, index: number): MockIssue {
       tags: { component: s.frames[0]?.[1].split('/').at(-2) ?? 'jobs', region: k % 2 ? 'eu-west' : 'eu-central' },
       user,
       extra: {
-        service: `${s.project}-api`,
         ...(k === 0
           ? { cartId: 'c-1001', items: null, attempt: 2, order: { id: 'o-7731', total: 129.9, currency: 'PLN', lines: [{ sku: 'TORCH-1', qty: 2 }] } }
           : { cartId: `c-10${10 + k}`, attempt: 1 }),
@@ -164,6 +171,7 @@ function build(s: IssueSpec, index: number): MockIssue {
   const issue: Issue = {
     issueId,
     projectSlug: s.project,
+    app: appOf(s),
     title,
     culprit: s.frames[0] ? `${s.frames[0][0]} (${s.frames[0][1]})` : '',
     level: s.level,
@@ -348,24 +356,45 @@ export class MockApi implements Api {
   public project(slug: string, search: string): Promise<ProjectPage> {
     const project = PROJECTS.find((p) => p.slug === slug);
     if (!project) return Promise.reject(new ApiError(404, 'Project not found'));
+    return this.list(project, search);
+  }
+
+  public allIssues(search: string): Promise<ProjectPage> {
+    return this.list(null, search);
+  }
+
+  public async bulk(action: BulkAction, issueIds: string[]): Promise<number> {
+    await delay(null);
+    const chosen = ISSUES.filter((m) => issueIds.includes(m.issue.issueId));
+    for (const m of chosen) {
+      if (action === 'delete') ISSUES.splice(ISSUES.indexOf(m), 1);
+      else m.issue.status = action === 'resolve' ? 'resolved' : 'unresolved';
+    }
+    return chosen.length;
+  }
+
+  private list(project: Project | null, search: string): Promise<ProjectPage> {
     const params = new URLSearchParams(search);
     const status = params.get('status');
     const query: IssueQuery = {
       q: params.get('q') ?? '',
+      app: params.get('app') ?? '',
       level: (params.get('level') ?? '') as IssueQuery['level'],
       status: status === 'resolved' || status === 'all' ? status : 'unresolved',
       sort: (['last', 'first', 'events'].includes(params.get('sort') ?? '') ? params.get('sort') : 'last') as IssueQuery['sort'],
       page: Math.max(1, Number(params.get('page')) || 1),
     };
-    const all: IssueRow[] = ISSUES.filter((m) => m.issue.projectSlug === slug).map((m) => ({ issue: m.issue, stats: stats(m), daily: m.daily }));
+    const all: IssueRow[] = ISSUES.filter((m) => !project || m.issue.projectSlug === project.slug).map((m) => ({ issue: m.issue, stats: stats(m), daily: m.daily }));
     const statusCounts = { unresolved: 0, resolved: 0 };
     for (const r of all) statusCounts[r.issue.status] += 1;
     const inStatus = query.status === 'all' ? all : all.filter((r) => r.issue.status === query.status);
     const levelCounts: ProjectPage['levelCounts'] = {};
     for (const r of inStatus) levelCounts[r.issue.level] = (levelCounts[r.issue.level] ?? 0) + 1;
+    const apps = new Map<string, number>();
+    for (const r of inStatus) if (r.issue.app) apps.set(r.issue.app, (apps.get(r.issue.app) ?? 0) + 1);
     const q = query.q.toLowerCase();
     const rows = inStatus
-      .filter((r) => (!query.level || r.issue.level === query.level) && (!q || `${r.issue.title} ${r.issue.culprit}`.toLowerCase().includes(q)))
+      .filter((r) => (!query.app || r.issue.app === query.app) && (!query.level || r.issue.level === query.level) && (!q || `${r.issue.title} ${r.issue.culprit}`.toLowerCase().includes(q)))
       .sort((a, b) =>
         query.sort === 'events'
           ? b.stats.count - a.stats.count
@@ -383,7 +412,9 @@ export class MockApi implements Api {
       pages,
       query,
       levelCounts,
+      appCounts: [...apps].map(([app, count]) => ({ app, count })),
       statusCounts,
+      matchingIds: rows.map((r) => r.issue.issueId),
     });
   }
 

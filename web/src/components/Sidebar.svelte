@@ -29,6 +29,7 @@
 
   let route = $derived(router.route);
   let activeSlug = $derived(route.name === 'project' ? route.slug : null);
+  let open = $derived((session?.nav ?? []).reduce((n, p) => n + p.issues, 0));
 </script>
 
 <aside class="side">
@@ -37,6 +38,12 @@
     <span>LightyErrors</span>
     {#if isMock}<span class="mock" title="npm run dev:mock - generated data">mock</span>{/if}
   </a>
+
+  <nav aria-label="All issues">
+    <a class="item" class:on={route.name === 'issues'} aria-current={route.name === 'issues' ? 'page' : undefined} href={href('/issues')} use:link>
+      <span class="label">All issues</span>{#if session}<span class="n">{open}</span>{/if}
+    </a>
+  </nav>
 
   <nav aria-label="Projects">
     <a class="head" class:on={route.name === 'overview'} href={href('/')} use:link>Projects</a>

@@ -33,6 +33,8 @@ export interface RequestInfo {
 /** A reported event after validation, with every optional field filled in. */
 export interface ReportedEvent {
   eventId: string;
+  /** Name of the application that reported it: many can share a project. Missing on events from before it was required. */
+  app: string;
   /** When it happened according to the client (defaults to the time we received it). */
   timestamp: string;
   level: EventLevel;
@@ -95,6 +97,8 @@ export interface IssueDoc extends CouchDoc {
   type: 'issue';
   issueId: string;
   projectSlug: string;
+  /** Missing on issues from before events had to name their application. */
+  app?: string;
   title: string;
   culprit: string;
   level: EventLevel;

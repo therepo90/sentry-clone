@@ -8,7 +8,7 @@ const event = (slug: string, issueId: string, id: string) => ({ _id: `event:${id
 
 describe('ProjectService.delete', () => {
   let app: TestApp;
-  const report = (slug: string, key: string) => app.post(`/api/projects/${slug}/events`, { message: 'boom' }, { 'x-project-key': key });
+  const report = (slug: string, key: string) => app.post(`/api/projects/${slug}/events`, { app: 'test', message: 'boom' }, { 'x-project-key': key });
 
   beforeEach(async () => {
     app = await new TestApp().start();

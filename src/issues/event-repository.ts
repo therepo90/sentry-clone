@@ -44,6 +44,22 @@ export class EventRepository {
     }
   }
 
+  /** Delete every event of an issue, in batches. A failed call can be repeated: it goes on with what is left. */
+  public async deleteForIssue(issueId: string): Promise<number> {
+    let deleted = 0;
+    for (;;) {
+      const res = await this.couch.view<[string, number], null>(LightyDesign.NAME, LightyDesign.EVENTS_BY_ISSUE, {
+        startkey: [issueId],
+        endkey: [issueId, {}],
+        limit: EventRepository.DELETE_BATCH,
+      });
+      if (res.rows.length === 0) return deleted;
+      const count = await this.couch.deleteMany(res.rows.flatMap((row) => (row.id ? [row.id] : [])));
+      if (count === 0) throw new Error(`events of issue ${issueId} cannot be deleted`);
+      deleted += count;
+    }
+  }
+
   public async latestForIssue(issueId: string, limit: number): Promise<EventDoc[]> {
     const res = await this.couch.view<[string, number], null, EventDoc>(LightyDesign.NAME, LightyDesign.EVENTS_BY_ISSUE, {
       // descending: start at the high end

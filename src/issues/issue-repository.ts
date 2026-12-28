@@ -35,6 +35,7 @@ export class IssueRepository {
       type: 'issue',
       issueId: fp.issueId,
       projectSlug,
+      app: event.app ?? '',
       title: fp.title,
       culprit: fp.culprit,
       level: event.level,
@@ -158,11 +159,15 @@ export class IssueRepository {
     return this.couch.deleteMany([...ids]);
   }
 
-  /** All issues of a project with their statistics, most recently seen first. */
-  public async listForProject(projectSlug: string): Promise<IssueSummary[]> {
+  /** Delete one issue; its events are deleted before it (EventRepository.deleteForIssue). False when it is gone already. */
+  public async delete(issueId: string): Promise<boolean> {
+    return (await this.couch.deleteMany([IssueRepository.docId(issueId)])) > 0;
+  }
+
+  /** All issues of a project (null = of every project) with their statistics, most recently seen first. */
+  public async listForProject(projectSlug: string | null): Promise<IssueSummary[]> {
     const res = await this.couch.view<[string, string], StatsValue>(LightyDesign.NAME, LightyDesign.ISSUE_STATS, {
-      startkey: [projectSlug],
-      endkey: [projectSlug, {}],
+      ...IssueRepository.rangeOf(projectSlug),
       group_level: 2,
     });
     const docs = await this.couch.getMany<IssueDoc>(res.rows.map((row) => IssueRepository.docId(row.key[1])));
@@ -220,12 +225,11 @@ export class IssueRepository {
     return totals;
   }
 
-  /** Events per UTC day for the last `days` days (oldest first) of every issue of a project. */
-  public async dailyByIssue(projectSlug: string, days: number): Promise<Map<string, number[]>> {
+  /** Events per UTC day for the last `days` days (oldest first) of every issue of a project (null = of every project). */
+  public async dailyByIssue(projectSlug: string | null, days: number): Promise<Map<string, number[]>> {
     const first = IssueRepository.today() - days + 1;
     const res = await this.couch.view<[string, string, number], number>(LightyDesign.NAME, LightyDesign.ISSUE_DAYS, {
-      startkey: [projectSlug],
-      endkey: [projectSlug, {}],
+      ...IssueRepository.rangeOf(projectSlug),
       group_level: 3,
     });
     const out = new Map<string, number[]>();
@@ -270,6 +274,11 @@ export class IssueRepository {
   /** Days since 1970-01-01 (UTC), the bucket used by the *_days views. */
   public static today(): number {
     return Math.floor(Date.now() / 86_400_000);
+  }
+
+  /** View keys that start with the project; everything for null. */
+  private static rangeOf(projectSlug: string | null): { startkey?: unknown; endkey?: unknown } {
+    return projectSlug === null ? {} : { startkey: [projectSlug], endkey: [projectSlug, {}] };
   }
 
   private static toStats(v: StatsValue): IssueStats {

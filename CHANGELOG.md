@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com), newest first, one section per commit.
 
+## 2026-12-28 – feat: names of applications, all issues in one list, bulk actions (ADR 0011)
+
+### Added
+- Every event says which application it comes from (`app`). The name is shown on issues and events and in the alerts; a click on it filters
+  the list. Many applications can now share one project and one DSN.
+- "All issues": one list of the issues of every project.
+- Issues can be selected and resolved, reopened or deleted together, also all that match the filters.
+
+### Changed
+- **Breaking:** the server refuses events without `app`. Client library 0.2.0 requires it in `Lighty.init`; update the applications before
+  the server.
+- The same error of two applications makes two issues. Known errors appear once more as new after an application starts to send its name.
+
+### Fixed
+- The self test no longer fails with "demo API did not deliver its events": it checked before the events were sent.
+
 ## 2026-12-28 – refactor: alerts always go from the internal account
 
 ### Removed

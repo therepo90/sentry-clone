@@ -8,6 +8,7 @@ export type Route =
   | { name: 'project'; slug: string }
   | { name: 'project-settings'; slug: string }
   | { name: 'settings' }
+  | { name: 'issues' }
   | { name: 'issue'; issueId: string }
   | { name: 'queue' }
   | { name: 'not-found' };
@@ -21,6 +22,7 @@ function parse(pathname: string): Route {
   if (parts[0] === 'projects' && parts.length === 2) return { name: 'project', slug: parts[1]! };
   if (parts[0] === 'projects' && parts.length === 3 && parts[2] === 'settings') return { name: 'project-settings', slug: parts[1]! };
   if (parts[0] === 'settings' && parts.length === 1) return { name: 'settings' };
+  if (parts[0] === 'issues' && parts.length === 1) return { name: 'issues' };
   if (parts[0] === 'issues' && parts.length === 2) return { name: 'issue', issueId: parts[1]! };
   if (parts[0] === 'queue' && parts.length === 1) return { name: 'queue' };
   return { name: 'not-found' };

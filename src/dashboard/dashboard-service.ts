@@ -8,7 +8,11 @@ import type { ProjectRepository } from '../projects/project-repository.ts';
 import type { ProjectService } from '../projects/project-service.ts';
 import type { QueueService } from '../queue/queue-service.ts';
 import type { CouchClient } from '../storage/couch-client.ts';
+import { BULK_LIMIT } from './dashboard.models.ts';
 import type {
+  BulkAction,
+  BulkRequest,
+  BulkResult,
   EventView,
   IssuePageData,
   IssueQuery,
@@ -72,17 +76,24 @@ export class DashboardService {
 
   public async project(slug: string, query: IssueQuery): Promise<ProjectPageData | null> {
     const project = await this.projects.get(slug);
-    if (!project) return null;
+    return project ? { ...(await this.issueList(slug, query)), project: this.projectViews.view(project) } : null;
+  }
+
+  /** The issues of one project, or of every one (slug null). */
+  public async issueList(slug: string | null, query: IssueQuery): Promise<ProjectPageData> {
     const [all, daily] = await Promise.all([this.issues.listForProject(slug), this.issues.dailyByIssue(slug, DashboardService.CHART_DAYS)]);
     const statusCounts: Record<IssueStatus, number> = { unresolved: 0, resolved: 0 };
     for (const s of all) statusCounts[IssueRepository.statusOf(s.issue)] += 1;
     const inStatus = query.status === 'all' ? all : all.filter((s) => IssueRepository.statusOf(s.issue) === query.status);
     const levelCounts: Partial<Record<EventLevel, number>> = {};
     for (const s of inStatus) levelCounts[s.issue.level] = (levelCounts[s.issue.level] ?? 0) + 1;
+    const appCounts = new Map<string, number>();
+    for (const { issue } of inStatus) if (issue.app) appCounts.set(issue.app, (appCounts.get(issue.app) ?? 0) + 1);
 
     const q = query.q.toLowerCase();
     const matching = inStatus.filter(
       (s) =>
+        (!query.app || s.issue.app === query.app) &&
         (!query.level || s.issue.level === query.level) &&
         (!q || s.issue.title.toLowerCase().includes(q) || s.issue.culprit.toLowerCase().includes(q)),
     );
@@ -96,7 +107,7 @@ export class DashboardService {
       daily: daily.get(s.issue.issueId) ?? DashboardService.zeros(),
     }));
     return {
-      project: this.projectViews.view(project),
+      project: null,
       rows,
       total: all.length,
       matching: matching.length,
@@ -104,8 +115,23 @@ export class DashboardService {
       pages,
       query: { ...query, page },
       levelCounts,
+      appCounts: [...appCounts].map(([app, count]) => ({ app, count })).sort((a, b) => b.count - a.count || a.app.localeCompare(b.app)),
       statusCounts,
+      matchingIds: matching.slice(0, BULK_LIMIT).map((s) => s.issue.issueId),
     };
+  }
+
+  /** Resolve, reopen or delete many issues. Safe to repeat: what is done already is skipped. */
+  public async bulk({ action, issueIds }: BulkRequest): Promise<BulkResult> {
+    let done = 0;
+    for (const issueId of new Set(issueIds)) if (await this.applyTo(issueId, action)) done += 1;
+    return { done };
+  }
+
+  private async applyTo(issueId: string, action: BulkAction): Promise<boolean> {
+    if (action !== 'delete') return (await this.issues.setStatus(issueId, action === 'resolve' ? 'resolved' : 'unresolved')) !== null;
+    await this.events.deleteForIssue(issueId); // first: a failed call leaves the issue on the list, so it can be repeated
+    return this.issues.delete(issueId);
   }
 
   public async issue(issueId: string, eventId: string | null): Promise<IssuePageData | null> {
@@ -156,6 +182,7 @@ export class DashboardService {
     return {
       issueId: doc.issueId,
       projectSlug: doc.projectSlug,
+      app: doc.app ?? '',
       title: doc.title,
       culprit: doc.culprit,
       level: doc.level,
@@ -171,7 +198,7 @@ export class DashboardService {
 
   private static eventView(doc: EventDoc): EventView {
     const { _id, _rev, type, receivedAtMs, ...rest } = doc;
-    return { ...rest, extra: rest.extra ?? {}, logs: rest.logs ?? [] };
+    return { ...rest, app: rest.app ?? '', extra: rest.extra ?? {}, logs: rest.logs ?? [] };
   }
 
   /** environment, release, server and every tag key with its most frequent values over the sample. */

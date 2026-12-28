@@ -3,7 +3,7 @@ import { inject, injectable } from 'inversify';
 import { z } from 'zod';
 import { TYPES } from '../di/types.ts';
 import type { DashboardService } from '../dashboard/dashboard-service.ts';
-import { ISSUE_SORTS, ISSUE_STATUS_FILTERS, type IssueQuery } from '../dashboard/dashboard.models.ts';
+import { BULK_ACTIONS, BULK_LIMIT, ISSUE_SORTS, ISSUE_STATUS_FILTERS, type BulkRequest, type IssueQuery } from '../dashboard/dashboard.models.ts';
 import type { IssueRepository } from '../issues/issue-repository.ts';
 import { EVENT_LEVELS } from '../issues/issues.models.ts';
 import type { MailInputValidator } from '../notify/mail-input.validator.ts';
@@ -24,6 +24,10 @@ import type { RateLimits } from './rate-limits.ts';
 export class AppApiController implements Controller {
   public readonly basePath = '/app/api';
   private static readonly MAX_QUERY = 200;
+  private static readonly BULK_SCHEMA = z.strictObject({
+    action: z.enum(BULK_ACTIONS),
+    issueIds: z.array(z.string().min(1).max(64)).min(1).max(BULK_LIMIT),
+  });
   private readonly loginSchema = z.object({ user: z.string().max(200), password: z.string().max(500) });
 
   public constructor(
@@ -100,6 +104,14 @@ export class AppApiController implements Controller {
       res.json(data);
     });
 
+    r.get('/issues', async (req, res) => {
+      res.json(await this.service.issueList(null, AppApiController.issueQuery(req.query)));
+    });
+
+    r.post('/issues/bulk', async (req, res) => {
+      res.json(await this.service.bulk(AppApiController.bulkRequest(req.body)));
+    });
+
     r.get('/issues/:id', async (req, res) => {
       const event = typeof req.query.event === 'string' ? req.query.event : null;
       const data = await this.service.issue(req.params.id, event);
@@ -147,7 +159,13 @@ export class AppApiController implements Controller {
     next();
   }
 
-  /** ?q=&level=&status=&sort=&page= with safe fallbacks (never fails on a bad value). */
+  private static bulkRequest(body: unknown): BulkRequest {
+    const parsed = AppApiController.BULK_SCHEMA.safeParse(body);
+    if (parsed.success) return parsed.data;
+    throw new HttpError(400, 'Invalid request body', parsed.error.issues.map((i) => ({ path: i.path.map(String).join('.') || '(root)', message: i.message })));
+  }
+
+  /** ?q=&app=&level=&status=&sort=&page= with safe fallbacks (never fails on a bad value). */
   private static issueQuery(query: Record<string, unknown>): IssueQuery {
     const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
     const level = str(query.level);
@@ -156,6 +174,7 @@ export class AppApiController implements Controller {
     const page = Number.parseInt(str(query.page), 10);
     return {
       q: str(query.q).slice(0, AppApiController.MAX_QUERY),
+      app: str(query.app).slice(0, AppApiController.MAX_QUERY),
       level: (EVENT_LEVELS as readonly string[]).includes(level) ? (level as IssueQuery['level']) : '',
       status: (ISSUE_STATUS_FILTERS as readonly string[]).includes(status) ? (status as IssueQuery['status']) : 'unresolved',
       sort: (ISSUE_SORTS as readonly string[]).includes(sort) ? (sort as IssueQuery['sort']) : 'last',

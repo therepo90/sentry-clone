@@ -64,6 +64,8 @@ export interface OverviewData {
 
 export interface IssueQuery {
   q: string;
+  /** Name of the application, empty = every one. */
+  app: string;
   level: EventLevel | '';
   status: IssueStatusFilter;
   sort: IssueSort;
@@ -74,6 +76,8 @@ export interface IssueQuery {
 export interface IssueView {
   issueId: string;
   projectSlug: string;
+  /** The application that reported it; empty for issues from before events had to name it. */
+  app: string;
   title: string;
   culprit: string;
   level: EventLevel;
@@ -95,9 +99,10 @@ export interface IssueRow {
   daily: number[];
 }
 
-/** GET /app/api/projects/:slug/issues?q=&level=&sort=&page= */
+/** GET /app/api/projects/:slug/issues and /app/api/issues (every project), ?q=&app=&level=&status=&sort=&page= */
 export interface ProjectPageData {
-  project: ProjectView;
+  /** Null in the list of every project. */
+  project: ProjectView | null;
   rows: IssueRow[];
   /** All issues of the project (any status) / issues matching the filters. */
   total: number;
@@ -107,7 +112,34 @@ export interface ProjectPageData {
   query: IssueQuery;
   /** Levels within the selected status. */
   levelCounts: Partial<Record<EventLevel, number>>;
+  /** Applications within the selected status, most issues first. */
+  appCounts: AppCount[];
   statusCounts: Record<IssueStatus, number>;
+  /** Ids of all matching issues, also of the other pages (at most BULK_LIMIT), for actions on all of them. */
+  matchingIds: string[];
+}
+
+export interface AppCount {
+  app: string;
+  count: number;
+}
+
+export const BULK_ACTIONS = ['resolve', 'reopen', 'delete'] as const;
+
+export type BulkAction = (typeof BULK_ACTIONS)[number];
+
+/** Most issues in one bulk request. */
+export const BULK_LIMIT = 1000;
+
+/** POST /app/api/issues/bulk */
+export interface BulkRequest {
+  action: BulkAction;
+  issueIds: string[];
+}
+
+export interface BulkResult {
+  /** Issues changed or deleted; those that were gone already are not counted. */
+  done: number;
 }
 
 export interface TagValueCount {

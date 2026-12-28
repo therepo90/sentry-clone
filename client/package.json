@@ -1,6 +1,6 @@
 {
   "name": "lighty-errors-client",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Error reporting client for LightyErrors (lightweight, self-hosted error tracking) with a Sentry-like API: init, captureException, captureMessage, flush. Batches events, retries with backoff, flushes before the process exits. No dependencies.",
   "keywords": [
     "error-tracking",

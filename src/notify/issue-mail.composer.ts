@@ -28,6 +28,7 @@ export class IssueMailComposer {
     const stack = (event?.exception?.stacktrace ?? '').split(/\r?\n/).slice(0, IssueMailComposer.STACK_LINES).join('\n');
     const facts: [string, string][] = [
       ['Project', `${project.name} (${project.slug})`],
+      ['App', issue.app ?? ''],
       ['Level', issue.level],
       ['Where', issue.culprit],
       ['Environment', event?.environment ?? ''],
@@ -65,7 +66,7 @@ ${stack ? `<pre style="background:#f2f2f7;padding:10px;border-radius:6px;font-si
 
     // stored values are trimmed, so the separator after the prefix is added here
     const prefix = options.prefix ? `${options.prefix} ` : '';
-    return { subject: `${prefix}[${project.slug}] ${what}: ${title}`, text, html };
+    return { subject: `${prefix}[${issue.app || project.slug}] ${what}: ${title}`, text, html };
   }
 
   private static esc(s: string): string {

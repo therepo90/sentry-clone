@@ -14,13 +14,14 @@ if (!dsn) {
 
 Lighty.init({
   dsn,
+  app: 'example-shop',
   environment: 'example',
   release: 'example@1.0.0',
   maxBatchSize: 10, // send when 10 events are waiting...
   flushIntervalMs: 3_000, // ...or 3 s after the first one
   debug: true,
   // context on every event (Sentry's "extra"): shown under "Context" on the event page
-  extra: { app: 'example-shop', region: 'eu-central' },
+  extra: { region: 'eu-central' },
 });
 Lighty.setUser({ id: '42', email: 'jan@example.com' });
 Lighty.setTag('component', 'checkout');

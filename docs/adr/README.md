@@ -12,3 +12,4 @@
 | [0008](0008-secure-by-default.md) | Secure by default: login on, request limits, closed metrics, security headers | Accepted |
 | [0009](0009-deleting-a-project.md) | Deleting a project with its issues and events | Accepted |
 | [0010](0010-resolving-resets-the-counter.md) | Resolving an issue resets its counter | Accepted |
+| [0011](0011-app-names-one-project-for-many-apps.md) | Applications name themselves; many can share a project; bulk actions | Accepted |

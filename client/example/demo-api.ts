@@ -22,12 +22,13 @@ const port = Number(process.env.DEMO_PORT ?? 4005);
 
 Lighty.init({
   dsn,
+  app: 'demo-api',
   environment: 'demo',
   release: 'demo-api@1.0.0',
   serverName: 'demo-api',
   flushIntervalMs: 2_000,
   debug: true,
-  extra: { service: 'demo-api', port },
+  extra: { port },
 });
 
 // ---------------------------------------------------------------- "business code" with real bugs

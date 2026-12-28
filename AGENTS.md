@@ -75,8 +75,8 @@ Part 2 is specific to **LightyErrors** (repo folder `sentry-clone`).
 
 ## What it is
 
-A lightweight, self-hosted error tracker in the spirit of Sentry — deliberately small. Applications (one **project**
-each) report errors over HTTP, usually through the **client library** in `client/` (Sentry-like API). The API only
+A lightweight, self-hosted error tracker in the spirit of Sentry — deliberately small. Applications (many can share a **project**,
+each event names its `app`, ADR 0011) report errors over HTTP, usually through the **client library** in `client/` (Sentry-like API). The API only
 validates and enqueues (**pg-boss**); a worker groups events into **issues** by fingerprint and stores everything in
 **CouchDB**; the first event of a new issue triggers **one e-mail per alert recipient** (one global list, Settings),
 repeats are only counted. Issues can be **resolved**; one that comes back reopens and mails once more. The **app**
@@ -185,22 +185,23 @@ docs/adr/                      architecture decision records
 | `POST`/`PATCH`/`DELETE` | `/app/api/projects[/:slug]`, `/app/api/projects/:slug/rotate-key` | session | the app's project actions (JSON only, 415 otherwise) |
 | `GET`/`PUT` | `/app/api/settings/mail`, `POST /app/api/settings/mail/test` | session | `{ recipients, smtp, subjectPrefix }` (view adds `delivery: smtp\|server`, `smtp.passwordSet`); test → `{ ok, error }` |
 | `POST` | `/app/api/issues/:id/resolve`, `/app/api/issues/:id/reopen` | session | |
-| `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues?q=&level=&status=unresolved\|resolved\|all&sort=&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | session | JSON for the app |
+| `POST` | `/app/api/issues/bulk` | session | `{ action: resolve\|reopen\|delete, issueIds }` (≤ 1000) → `{ done }`; delete is for good, events first (ADR 0011) |
+| `GET` | `/app/api/session`, `/app/api/overview`, `/app/api/projects/:slug/issues` and `/app/api/issues` (every project) `?q=&app=&level=&status=unresolved\|resolved\|all&sort=&page=`, `/app/api/issues/:id?event=`, `/app/api/queue` | session | JSON for the app |
 | `GET` | `/app/*` | open | the app shell (web/dist, index.html for client routes; no data); `/dashboard*` redirects here |
 | `GET` | `/`, `/pricing/` | open | landing page (landing/dist) |
 | `GET` | `/health` | open | Postgres + CouchDB |
 | `GET` | `/metrics` | session, Basic or Bearer | memory + jobs per queue/state |
 
 Ingest routes send CORS headers (`*`) so browsers can report. DSN: `<scheme>://<key>@<host>[/base]/<slug>` (from `PUBLIC_URL`).
-Event body: `{ eventId?, timestamp?, level?: fatal|error|warning|info|debug, message?, exception?: { type, value?, stacktrace? },
+Event body: `{ app, eventId?, timestamp?, level?: fatal|error|warning|info|debug, message?, exception?: { type, value?, stacktrace? },
 fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra?, request?: { method?, url? } }` —
-`message` or `exception` required; long texts are truncated (`EVENT_MAX_*`).
+`app` (≤ 64 characters) and `message` or `exception` required; long texts are truncated (`EVENT_MAX_*`).
 
 ## Invariants — keep these true
 1. **Ingest is asynchronous.** The HTTP handlers only authenticate, validate and enqueue; they never write CouchDB.
    If enqueueing fails they answer 503 so the client retries — an accepted (202) event is in Postgres.
 2. **Every worker step is idempotent** (pg-boss retries at any point): issue and event are create-only documents with
-   deterministic ids (`issue:<sha256(slug+fingerprint)>`, `event:<eventId>`); the eventId is the ingest job id and
+   deterministic ids (`issue:<sha256(slug+app+fingerprint)>`, `event:<eventId>`); the eventId is the ingest job id and
    `uuidv5(issueId)` the notify job id, so pg-boss holds at most one of each. A batch is enqueued event by event; a
    resent batch only produces `duplicate`s.
 3. **One e-mail per issue round and recipient.** Mail only while `issue.notification.status === 'pending'` for the
@@ -214,7 +215,8 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
 4. **Counts come from CouchDB views over events** (`issue_stats`, `issue_days`, `project_days`), never from counter
    fields — repeated events do not write the issue doc, so there are no update conflicts and nothing is counted twice.
 5. **The issue is created before its event**, the event before the notify job.
-6. **Multi-project:** every document carries `projectSlug`; the issue id hashes the slug. Project keys are compared in
+6. **Multi-project:** every document carries `projectSlug`; the issue id hashes the slug and the `app`
+   (events from before ADR 0011 have none and keep their ids). Project keys are compared in
    constant time; unknown project and wrong key look the same (401).
 7. **Expiry > work** for ingest (`INGEST_EXPIRE_SEC` ≥ 4 CouchDB timeouts, zod-enforced).
 8. Admin API needs `API_SECRET`. `/app/api` needs a login unless `APP_LOGIN=false` (only for a private
@@ -227,7 +229,8 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
    query strings and hashes, else type + message with numbers/ids replaced. Changing it regroups future events (ADR).
 10. **client/**: no runtime dependencies, never throws into the host app, never blocks it (timer `unref`), keeps events
     on network errors/5xx/429 (backoff 1–60 s, same eventIds), splits on 413, drops on other 4xx with a warning,
-    flushes on `beforeExit`, reports uncaught exceptions and exits(1) like Node. Being a published library it uses
+    flushes on `beforeExit`, reports uncaught exceptions and exits(1) like Node. The one exception to "never throws": `init` without `app`.
+    A change the server requires from clients is deployed in the applications first, the server last. Being a published library it uses
     `.js` relative imports (its `.d.ts` must work for consumers) — the one exception to Part 1.
 11. **App ↔ API contract**: `src/dashboard/dashboard.models.ts` and `web/src/lib/api.models.ts` describe the same JSON;
     change both together. `/app/api/*` never falls through to index.html. The mock (`web/src/lib/mock-api.ts`) must
@@ -257,6 +260,7 @@ fingerprint?: string[], environment?, release?, serverName?, tags?, user?, extra
   retries (`/app/queue`) and mails each recipient once when it is back; CouchDB down → `POST …/events` still 202
   for a recently used project and the events are stored after CouchDB returns.
 - Touched client/? `npm run client:build` and `./scripts/example.sh`; check the crash run exits 1 and its event arrives.
+  `./scripts/example-external.sh` uses the published package, so it works only after the release.
 - Touched web/? `npm run check:web`, `npm run dev:web:mock` (every page, narrow window too: login, new project, project
   settings, settings, resolve), `npm run build`.
 - Touched auth, limits or headers? `npm test`; log in, click every link on the issue page (incl. "JSON"), make sure the app stays logged in.

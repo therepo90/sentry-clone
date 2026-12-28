@@ -75,7 +75,7 @@ describe('ApiServer', () => {
     it('answers 429 with CORS headers above INGEST_MAX_REQUESTS_PER_MIN', async () => {
       await start({ INGEST_MAX_REQUESTS_PER_MIN: '2' });
       const { key } = await app.createProject('shop');
-      const report = () => app.post('/api/projects/shop/events', { message: 'x' }, { 'x-project-key': key });
+      const report = () => app.post('/api/projects/shop/events', { app: 'test', message: 'x' }, { 'x-project-key': key });
       assert.equal((await report()).status, 202);
       assert.equal((await report()).status, 202);
       const limited = await report();
@@ -88,7 +88,7 @@ describe('ApiServer', () => {
       await start({ INGEST_MAX_REQUESTS_PER_MIN: '0' });
       const { key } = await app.createProject('shop');
       for (let i = 0; i < 5; i++) {
-        assert.equal((await app.post('/api/projects/shop/events', { message: 'x' }, { 'x-project-key': key })).status, 202);
+        assert.equal((await app.post('/api/projects/shop/events', { app: 'test', message: 'x' }, { 'x-project-key': key })).status, 202);
       }
     });
   });

@@ -119,6 +119,8 @@ export interface Notification {
 export interface Issue {
   issueId: string;
   projectSlug: string;
+  /** The application that reported it; empty for issues from before events had to name it. */
+  app: string;
   title: string;
   culprit: string;
   level: Level;
@@ -145,14 +147,16 @@ export interface IssueRow {
 
 export interface IssueQuery {
   q: string;
+  app: string;
   level: Level | '';
   status: IssueStatusFilter;
   sort: IssueSort;
   page: number;
 }
 
+/** The issues of a project, or of every project (project null). */
 export interface ProjectPage {
-  project: Project;
+  project: Project | null;
   rows: IssueRow[];
   total: number;
   matching: number;
@@ -160,8 +164,13 @@ export interface ProjectPage {
   pages: number;
   query: IssueQuery;
   levelCounts: Partial<Record<Level, number>>;
+  appCounts: { app: string; count: number }[];
   statusCounts: Record<IssueStatus, number>;
+  /** Ids of all matching issues, also of the other pages. */
+  matchingIds: string[];
 }
+
+export type BulkAction = 'resolve' | 'reopen' | 'delete';
 
 export interface StackFrame {
   fn: string;
@@ -174,6 +183,7 @@ export interface StackFrame {
 }
 
 export interface ErrorEvent {
+  app: string;
   eventId: string;
   projectSlug: string;
   issueId: string;
@@ -260,6 +270,10 @@ export interface Api {
   rotateKey(slug: string): Promise<Project>;
   deleteProject(slug: string): Promise<DeletedProject>;
   project(slug: string, search: string): Promise<ProjectPage>;
+  /** The issues of every project. */
+  allIssues(search: string): Promise<ProjectPage>;
+  /** Returns how many issues were changed or deleted. */
+  bulk(action: BulkAction, issueIds: string[]): Promise<number>;
   issue(issueId: string, eventId: string | null): Promise<IssuePage>;
   setIssueStatus(issueId: string, status: IssueStatus): Promise<IssuePage>;
   mailSettings(): Promise<MailSettings>;

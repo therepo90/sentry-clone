@@ -1,7 +1,7 @@
 /**
  * LightyErrors client - Sentry-like API:
  *   import { Lighty } from 'lighty-errors-client';
- *   Lighty.init({ dsn: 'https://<key>@errors.example.com/<project>', extra: { service: 'shop' } });
+ *   Lighty.init({ dsn: 'https://<key>@errors.example.com/<project>', app: 'shop-api' });
  *   Lighty.captureException(error, { extra: { orderId } });
  *   await Lighty.flush(2000);
  */
@@ -14,7 +14,7 @@ let warnedNotInitialized = false;
 function client(): LightyClient | null {
   if (!current && !warnedNotInitialized) {
     warnedNotInitialized = true;
-    console.warn('[lighty] call Lighty.init({ dsn }) before capturing - events are ignored until then');
+    console.warn('[lighty] call Lighty.init({ dsn, app }) before capturing - events are ignored until then');
   }
   return current;
 }
